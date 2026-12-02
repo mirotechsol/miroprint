@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using SaveFileDialog = System.Windows.Forms.SaveFileDialog;
+using System.Collections.Generic;
 using Newtonsoft.Json;
 
 namespace MirotechMeter
@@ -84,6 +85,39 @@ namespace MirotechMeter
     {
         public static readonly Font Body = new Font("Segoe UI", 10f);
         public static readonly Color Navy = Color.FromArgb(19, 41, 75), Amber = Color.FromArgb(242, 169, 0);
+        public static readonly Color Bg = Color.FromArgb(244, 246, 250), Ink = Color.FromArgb(15, 27, 45), Muted = Color.FromArgb(91, 107, 130), Line = Color.FromArgb(227, 232, 241);
+
+        public static GraphicsPath Round(Rectangle r, int radius)
+        {
+            var p = new GraphicsPath();
+            int d = Math.Max(1, Math.Min(radius * 2, Math.Min(r.Width, r.Height)));
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        /// <summary>The app logo: a white rounded square with a navy printer and the amber status light.</summary>
+        public static void DrawLogo(Graphics g, Rectangle r)
+        {
+            float s = r.Width / 40f;
+            RectangleF R(float x, float y, float w, float h) => new RectangleF(r.X + x * s, r.Y + y * s, w * s, h * s);
+            using (var bg = new SolidBrush(Color.White))
+            using (var path = Round(r, (int)(10 * s))) g.FillPath(bg, path);
+            using (var navy = new SolidBrush(Navy))
+            using (var white = new SolidBrush(Color.White))
+            using (var pen = new Pen(Navy, 2 * s))
+            using (var amber = new SolidBrush(Amber))
+            {
+                g.FillRectangle(navy, R(12, 7, 16, 9));
+                g.FillRectangle(navy, R(7, 14, 26, 13));
+                g.FillRectangle(white, R(12, 23, 16, 10));
+                var o = R(12, 23, 16, 10); g.DrawRectangle(pen, o.X, o.Y, o.Width, o.Height);
+                g.FillEllipse(amber, R(26.3f, 16.3f, 4.4f, 4.4f));
+            }
+        }
         public static readonly Font Big = new Font("Segoe UI Semibold", 13f);
 
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
@@ -154,57 +188,80 @@ namespace MirotechMeter
 
     public class MainForm : Form
     {
-        readonly Label dot = new Label(), status = new Label(), info = new Label(), sync = new Label();
+        readonly HeaderPanel header = new HeaderPanel();
         readonly ListView list = new ListView();
-        readonly Button bScan = new Button(), bEmail = new Button(), bExport = new Button(), bAdd = new Button(), bSettings = new Button(), bQr = new Button(), bDiag = new Button();
+        readonly DetailPanel detail = new DetailPanel();
+        readonly RoundButton bScan, bEmail, bExport, bAdd, bSettings, bQr, bDiag;
         readonly Timer timer = new Timer { Interval = 3000 };
         Timer emailWait;
         string lastJson = "";
+        bool loading;
+        string selectedSerial;
+        List<DeviceData> devices = new List<DeviceData>();
 
         public MainForm()
         {
             Text = "MIROPRINT – קריאת מונים";
             RightToLeft = RightToLeft.Yes; RightToLeftLayout = true;
-            Font = Ui.Body; BackColor = Color.FromArgb(244, 246, 250);
-            Size = new Size(980, 560); MinimumSize = new Size(760, 420);
+            Font = Ui.Body; BackColor = Ui.Bg;
+            Size = new Size(1060, 680); MinimumSize = new Size(880, 560);
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Ui.MakeIcon(Light.Green); } catch { }
 
-            var header = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 96, BackColor = Color.White, Padding = new Padding(16, 8, 16, 6), FlowDirection = FlowDirection.TopDown, WrapContents = false };
-            var line = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0) };
-            dot.Text = "\u25CF"; dot.Font = new Font("Segoe UI", 20f); dot.AutoSize = true; dot.Margin = new Padding(0, 0, 0, 0);
-            status.Font = Ui.Big; status.AutoSize = true; status.Margin = new Padding(6, 9, 0, 0);
-            line.Controls.Add(dot); line.Controls.Add(status);
-            info.AutoSize = true; info.ForeColor = Color.FromArgb(90, 100, 115); info.Margin = new Padding(2, 2, 0, 0);
-            sync.AutoSize = true; sync.ForeColor = Color.FromArgb(90, 100, 115); sync.Margin = new Padding(2, 2, 0, 0);
-            header.Controls.Add(line); header.Controls.Add(info); header.Controls.Add(sync);
+            header.Dock = DockStyle.Top; header.Height = 108;
 
-            list.View = View.Details; list.FullRowSelect = true; list.GridLines = false; list.Dock = DockStyle.Fill;
-            list.RightToLeftLayout = true; list.HeaderStyle = ColumnHeaderStyle.Nonclickable; list.BorderStyle = BorderStyle.None;
-            foreach (var (t, w) in new[] { ("מדפסת", 210), ("כתובת IP", 110), ("מס׳ סידורי", 130), ("מונה כולל", 95), ("שחור-לבן", 90), ("צבע", 80), ("טונר", 170), ("מצב", 110) })
-                list.Columns.Add(t, w);
-
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 54, Padding = new Padding(10, 8, 10, 8), BackColor = Color.White, FlowDirection = FlowDirection.LeftToRight };
-            void Btn(Button b, string t, EventHandler h, bool primary = false)
+            // bottom action bar
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 66, Padding = new Padding(16, 13, 16, 10), BackColor = Color.White, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+            bScan = RoundButton.Make("סרוק מדפסות עכשיו", RoundButton.Kind.Primary);
+            bEmail = RoundButton.Make("שלח דוח למשכיר", RoundButton.Kind.Accent);
+            bExport = RoundButton.Make("ייצא קובץ דוח", RoundButton.Kind.Secondary);
+            bQr = RoundButton.Make("QR לקריאת שירות", RoundButton.Kind.Secondary);
+            bAdd = RoundButton.Make("הוסף מדפסת לפי IP", RoundButton.Kind.Secondary);
+            bDiag = RoundButton.Make("בדיקת חיבור", RoundButton.Kind.Secondary);
+            bSettings = RoundButton.Make("הגדרות", RoundButton.Kind.Secondary);
+            bScan.Click += (s, e) =>
             {
-                b.Text = t; b.AutoSize = true; b.Height = 36; b.Padding = new Padding(10, 2, 10, 2); b.Margin = new Padding(6, 0, 0, 0);
-                b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = Color.FromArgb(205, 212, 222);
-                if (primary) { b.BackColor = Color.FromArgb(19, 41, 75); b.ForeColor = Color.White; b.FlatAppearance.BorderColor = b.BackColor; }
-                else b.BackColor = Color.White;
-                b.Click += h; bar.Controls.Add(b);
-            }
-            Btn(bScan, "סרוק מדפסות עכשיו", (s, e) => { Ui.SendCommand("scan"); bScan.Enabled = false; bScan.Text = "סורק…"; new Timer { Interval = 15000, Enabled = true }.Tick += (o, a) => { ((Timer)o).Dispose(); bScan.Enabled = true; bScan.Text = "סרוק מדפסות עכשיו"; }; }, true);
-            Btn(bEmail, "שלח דוח למשכיר", SendEmail);
-            Btn(bExport, "ייצא קובץ דוח", ExportFile);
-            Btn(bAdd, "הוסף מדפסת לפי IP", AddIp);
-            Btn(bQr, "QR לקריאת שירות", (s, e) => QrForm.ShowFor(this));
-            Btn(bSettings, "הגדרות חיבור", (s, e) => new SettingsForm().ShowDialog(this));
-            Btn(bDiag, "בדיקת חיבור", (s, e) => DiagForm.ShowDiag(this));
-            var ver = new LinkLabel { Text = "אודות · גרסה " + Util.Version, AutoSize = true, LinkColor = Color.Gray, Margin = new Padding(20, 12, 0, 0) };
-            ver.LinkClicked += (s, e) => AboutForm.ShowAbout(this);
-            bar.Controls.Add(ver);
+                Ui.SendCommand("scan"); bScan.Enabled = false; bScan.Text = "סורק…";
+                var t = new Timer { Interval = 15000 };
+                t.Tick += (o, a) => { t.Stop(); t.Dispose(); bScan.Enabled = true; bScan.Text = "סרוק מדפסות עכשיו"; };
+                t.Start();
+            };
+            bEmail.Click += SendEmail;
+            bExport.Click += ExportFile;
+            bQr.Click += (s, e) => QrForm.ShowFor(this);
+            bAdd.Click += AddIp;
+            bDiag.Click += (s, e) => DiagForm.ShowDiag(this);
+            bSettings.Click += (s, e) => new SettingsForm().ShowDialog(this);
+            bar.Controls.AddRange(new Control[] { bScan, bEmail, bExport, bQr, bAdd, bDiag, bSettings });
+            var about = new LinkLabel { Text = "אודות · גרסה " + Util.Version, AutoSize = true, LinkColor = Color.Gray, ActiveLinkColor = Ui.Navy, Margin = new Padding(18, 12, 0, 0) };
+            about.LinkClicked += (s, e) => AboutForm.ShowAbout(this);
+            bar.Controls.Add(about);
 
-            Controls.Add(list); Controls.Add(bar); Controls.Add(header);
+            // body: printer list (right) + details (left)
+            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(14, 14, 14, 10), BackColor = Ui.Bg };
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            var listCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 14, 12), Margin = new Padding(0, 0, 0, 0) };
+            var listTitle = new Label { Text = "מדפסות ברשת", Dock = DockStyle.Top, Height = 28, Font = new Font("Segoe UI Semibold", 11.5f), ForeColor = Ui.Navy };
+            var listHint = new Label { Text = "מסומנת = נקראת ונשלחת. בטלו סימון למדפסת פרטית.", Dock = DockStyle.Top, Height = 24, ForeColor = Color.FromArgb(91, 107, 130) };
+            list.View = View.Details; list.CheckBoxes = true; list.FullRowSelect = true; list.MultiSelect = false; list.HideSelection = false;
+            list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.HeaderStyle = ColumnHeaderStyle.None; list.RightToLeftLayout = true;
+            list.Font = new Font("Segoe UI", 10.5f);
+            list.SmallImageList = new ImageList { ImageSize = new Size(1, 34) };
+            list.Columns.Add("מדפסת", 210);
+            list.Columns.Add("מצב", 100);
+            list.ItemChecked += OnItemChecked;
+            list.SelectedIndexChanged += (s, e) => { if (list.SelectedItems.Count > 0) { selectedSerial = list.SelectedItems[0].Tag as string; ShowDetail(); } };
+            list.Resize += (s, e) => { var w = list.ClientSize.Width; if (w > 150) { list.Columns[1].Width = 104; list.Columns[0].Width = w - 108; } };
+            listCard.Controls.Add(list); listCard.Controls.Add(listHint); listCard.Controls.Add(listTitle);
+
+            detail.Dock = DockStyle.Fill; detail.Margin = new Padding(14, 0, 0, 0);
+            body.Controls.Add(listCard, 0, 0);
+            body.Controls.Add(detail, 1, 0);
+
+            Controls.Add(body); Controls.Add(bar); Controls.Add(header);
             timer.Tick += (s, e) => Reload();
             timer.Start();
             Reload();
@@ -215,46 +272,70 @@ namespace MirotechMeter
         {
             var st = Ui.Status(out var light, out var text);
             var cfg = AgentConfig.Load();
-            dot.ForeColor = Ui.ColorOf(light);
-            status.Text = text + (st.Error != "" && light == Light.Red ? "  ·  " + st.Error : "");
-            var who = cfg.Offline ? "אין לתוכנה שום תקשורת לאינטרנט. להעברת נתונים: \"ייצא קובץ דוח\" ושליחה למשכיר."
+            header.Light = light;
+            header.StatusText = text;
+            header.Error = st.Error != "" && light == Light.Red ? st.Error : "";
+            header.Line1 = cfg.Offline ? "גרסה לא מקוונת – אין לתוכנה תקשורת לאינטרנט. להעברת נתונים: \"ייצא קובץ דוח\"."
                 : $"לקוח: {(st.Customer == "" ? "—" : st.Customer)}   ·   משכיר: {(st.Dealer == "" ? "—" : st.Dealer)}{(st.DealerPhone != "" ? " (" + st.DealerPhone + ")" : "")}";
-            info.Text = who;
-            sync.Text = $"סריקה אחרונה: {Ui.Ago(st.LastScan)}" + (cfg.Offline ? "" : $"   ·   עדכון ענן אחרון: {Ui.Ago(st.LastCloudContact)}" + (st.Queued > 0 ? $"   ·   ממתינים לשליחה: {st.Queued} (יישלחו כשיהיה אינטרנט)" : ""));
+            header.Line2 = $"סריקה אחרונה: {Ui.Ago(st.LastScan)}" + (cfg.Offline ? "" : $"   ·   עדכון ענן: {Ui.Ago(st.LastCloudContact)}" + (st.Queued > 0 ? $"   ·   ממתינים לשליחה: {st.Queued}" : ""));
+            header.Invalidate();
             bEmail.Visible = !cfg.Offline;
             bQr.Visible = QrForm.Available();
             bDiag.Visible = !cfg.Offline;
 
-            var json = JsonConvert.SerializeObject(st.Devices);
+            var json = JsonConvert.SerializeObject(st.Devices) + string.Join(",", cfg.Excluded ?? new List<string>());
             if (json == lastJson) return;
             lastJson = json;
+            var excluded = new HashSet<string>(cfg.Excluded ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            devices = st.Devices.OrderBy(d => excluded.Contains(d.serial ?? "")).ThenBy(d => d.ip).ToList();
+            loading = true;
             list.BeginUpdate();
             list.Items.Clear();
-            foreach (var d in st.Devices.OrderBy(x => x.ip))
+            foreach (var d in devices)
             {
-                var toner = string.Join("  ", d.supplies.Where(x => x.type == 3 || x.type == 21 || x.type == 5 || x.type == 6)
-                    .Select(x => $"{ColorName(x.color + " " + x.name)} {(x.pct.HasValue ? x.pct + "%" : x.level == -3 ? "יש" : "?")}"));
-                var err = d.reachable ? (d.errors.Contains("jammed") ? "תקיעת נייר" : d.errors.Contains("doorOpen") ? "דלת פתוחה" : d.errors.Contains("noToner") ? "נגמר טונר" : d.errors.Contains("noPaper") ? "נגמר נייר" : "תקין") : "לא מגיב";
-                var it = new ListViewItem(new[] {
-                    $"{d.manufacturer} {d.model}".Trim(), d.ip, d.serial, Num(d.counters.total), Num(d.counters.bw), d.is_color ? Num(d.counters.color) : "—", toner, err });
-                if (!d.reachable) it.ForeColor = Color.Gray;
-                else if (err != "תקין") it.ForeColor = Color.FromArgb(185, 28, 28);
+                bool off = excluded.Contains(d.serial ?? "");
+                var (stText, stColor) = off ? ("פרטית", Color.Gray) : DetailPanel.StatusOf(d);
+                var it = new ListViewItem(new[] { $"{d.manufacturer} {d.model}".Trim(), stText }) { Tag = d.serial, Checked = !off, UseItemStyleForSubItems = false };
+                it.ForeColor = off ? Color.Gray : Ui.Ink;
+                it.SubItems[1].ForeColor = stColor;
+                it.ToolTipText = d.ip + " · " + d.serial;
                 list.Items.Add(it);
             }
-            if (st.Devices.Count == 0)
-                list.Items.Add(new ListViewItem(new[] { st.LastScan == 0 ? "מחפש מדפסות ברשת…" : "לא נמצאו מדפסות. ודא ש-SNMP מופעל במדפסת, או הוסף לפי IP.", "", "", "", "", "", "", "" }) { ForeColor = Color.Gray });
+            if (devices.Count == 0)
+                list.Items.Add(new ListViewItem(new[] { st.LastScan == 0 ? "מחפש מדפסות ברשת…" : "לא נמצאו מדפסות", "" }) { ForeColor = Color.Gray });
+            var sel = list.Items.Cast<ListViewItem>().FirstOrDefault(i => (i.Tag as string) != null && (i.Tag as string) == selectedSerial)
+                      ?? list.Items.Cast<ListViewItem>().FirstOrDefault(i => i.Tag != null);
+            if (sel != null) { sel.Selected = true; selectedSerial = sel.Tag as string; }
             list.EndUpdate();
+            loading = false;
+            ShowDetail();
         }
 
-        static string Num(long? v) => v.HasValue ? v.Value.ToString("N0") : "—";
-        static string ColorName(string s)
+        void ShowDetail()
         {
-            s = (s ?? "").ToLowerInvariant();
-            if (s.Contains("cyan")) return "ציאן";
-            if (s.Contains("magenta")) return "מג׳נטה";
-            if (s.Contains("yellow")) return "צהוב";
-            if (s.Contains("black")) return "שחור";
-            return "טונר";
+            var cfg = AgentConfig.Load();
+            detail.Device = devices.FirstOrDefault(d => d.serial == selectedSerial);
+            detail.Excluded = detail.Device != null && (cfg.Excluded ?? new List<string>()).Contains(detail.Device.serial, StringComparer.OrdinalIgnoreCase);
+            detail.Invalidate();
+        }
+
+        void OnItemChecked(object sender, ItemCheckedEventArgs e)
+        {
+            if (loading || !(e.Item.Tag is string serial)) return;
+            try
+            {
+                var cfg = AgentConfig.Load();
+                if (cfg.Excluded == null) cfg.Excluded = new List<string>();
+                cfg.Excluded.RemoveAll(x => string.Equals(x, serial, StringComparison.OrdinalIgnoreCase));
+                if (!e.Item.Checked) cfg.Excluded.Add(serial);
+                cfg.Save();
+                Ui.SendCommand("upload");
+                e.Item.ForeColor = e.Item.Checked ? Ui.Ink : Color.Gray;
+                e.Item.SubItems[1].Text = e.Item.Checked ? "מתעדכן…" : "פרטית";
+                e.Item.SubItems[1].ForeColor = Color.Gray;
+                if (serial == selectedSerial) ShowDetail();
+            }
+            catch (Exception ex) { Ui.Info(this, "שמירה נכשלה: " + ex.Message, MessageBoxIcon.Error); }
         }
 
         void SendEmail(object sender, EventArgs e)
@@ -315,6 +396,297 @@ namespace MirotechMeter
                 Ui.Info(this, "המדפסת נוספה. הסריקה תתעדכן בעוד כחצי דקה.");
             }
             catch (Exception ex) { Ui.Info(this, "שמירה נכשלה: " + ex.Message, MessageBoxIcon.Error); }
+        }
+    }
+
+    /// <summary>Navy header band: logo, wordmark, status pill and two info lines.</summary>
+    public class HeaderPanel : Panel
+    {
+        public Light Light = Light.Gray;
+        public string StatusText = "", Error = "", Line1 = "", Line2 = "";
+        static readonly Font Word = new Font("Segoe UI", 19f, FontStyle.Bold);
+        static readonly Font Small = new Font("Segoe UI", 9.5f);
+        static readonly Font Pill = new Font("Segoe UI Semibold", 10f);
+        public HeaderPanel() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Ui.Navy; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            using (var lg = new LinearGradientBrush(ClientRectangle, Ui.Navy, Color.FromArgb(31, 64, 112), 0f)) g.FillRectangle(lg, ClientRectangle);
+            using (var amber = new SolidBrush(Ui.Amber)) g.FillRectangle(amber, 0, Height - 4, Width, 4);
+            int W = Width;
+            // logo + wordmark at the right (RTL)
+            Ui.DrawLogo(g, new Rectangle(W - 70, 18, 48, 48));
+            var miro = "MIRO"; var print = "PRINT";
+            var s1 = g.MeasureString(miro, Word); var s2 = g.MeasureString(print, Word);
+            float x = W - 82 - s1.Width - s2.Width + 8;
+            using (var white = new SolidBrush(Color.White)) g.DrawString(miro, Word, white, x, 20);
+            using (var amber = new SolidBrush(Ui.Amber)) g.DrawString(print, Word, amber, x + s1.Width - 8, 20);
+            var rtl = new StringFormat(StringFormatFlags.DirectionRightToLeft);
+            using (var soft = new SolidBrush(Color.FromArgb(200, 214, 235)))
+            {
+                g.DrawString(Line1, Small, soft, new RectangleF(16, 70, W - 32, 18), rtl);
+                g.DrawString(Line2, Small, soft, new RectangleF(16, 86, W - 32, 18), rtl);
+            }
+            // status pill at the left
+            var txt = StatusText + (Error != "" ? " · " + Error : "");
+            if (txt.Length > 70) txt = txt.Substring(0, 70) + "…";
+            var ts = g.MeasureString(txt, Pill);
+            var pill = new Rectangle(18, 24, (int)ts.Width + 46, 34);
+            var c = Ui.ColorOf(Light);
+            using (var p = Ui.Round(pill, 17))
+            using (var b = new SolidBrush(Color.FromArgb(40, 255, 255, 255)))
+            using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255))) { g.FillPath(b, p); g.DrawPath(pen, p); }
+            using (var glow = new SolidBrush(Color.FromArgb(70, c))) g.FillEllipse(glow, pill.Right - 31, pill.Y + 8, 18, 18);
+            using (var dot = new SolidBrush(c)) g.FillEllipse(dot, pill.Right - 27, pill.Y + 12, 10, 10);
+            using (var white = new SolidBrush(Color.White)) g.DrawString(txt, Pill, white, new RectangleF(pill.X + 10, pill.Y + 7, pill.Width - 42, 22), rtl);
+        }
+    }
+
+    /// <summary>Owner-drawn rounded button.</summary>
+    public class RoundButton : Button
+    {
+        public enum Kind { Primary, Accent, Secondary }
+        public Kind Style;
+        bool hover, down;
+        public static RoundButton Make(string text, Kind k)
+        {
+            var b = new RoundButton { Text = text, Style = k, Height = 40, AutoSize = false, Margin = new Padding(0, 0, 8, 0), Cursor = Cursors.Hand };
+            using (var g = b.CreateGraphics()) b.Width = (int)g.MeasureString(text, b.Font).Width + 34;
+            return b;
+        }
+        public RoundButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+            FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; BackColor = Color.Transparent;
+            Font = new Font("Segoe UI Semibold", 9.75f);
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? Color.White);
+            Color fill, fore, border;
+            switch (Style)
+            {
+                case Kind.Primary: fill = Ui.Navy; fore = Color.White; border = Ui.Navy; break;
+                case Kind.Accent: fill = Ui.Amber; fore = Ui.Navy; border = Ui.Amber; break;
+                default: fill = Color.White; fore = Ui.Navy; border = Color.FromArgb(203, 213, 228); break;
+            }
+            if (!Enabled) { fill = Color.FromArgb(226, 231, 238); fore = Color.FromArgb(140, 150, 165); border = fill; }
+            else if (down) fill = ControlPaint.Dark(fill, 0.08f);
+            else if (hover) fill = Style == Kind.Secondary ? Color.FromArgb(238, 243, 251) : ControlPaint.Light(fill, 0.15f);
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var p = Ui.Round(r, 10))
+            using (var b = new SolidBrush(fill))
+            using (var pen = new Pen(hover && Style == Kind.Secondary && Enabled ? Ui.Navy : border)) { g.FillPath(b, p); g.DrawPath(pen, p); }
+            TextRenderer.DrawText(g, Text, Font, r, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft);
+            if (Focused && ShowFocusCues) using (var p = Ui.Round(Rectangle.Inflate(r, -3, -3), 8)) using (var pen = new Pen(Color.FromArgb(120, Ui.Amber), 2)) g.DrawPath(pen, p);
+        }
+    }
+
+    /// <summary>White rounded card container.</summary>
+    public class CardPanel : Panel
+    {
+        public CardPanel() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Color.White; }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? Ui.Bg);
+            using (var p = Ui.Round(new Rectangle(0, 0, Width - 1, Height - 1), 14))
+            using (var b = new SolidBrush(Color.White)) using (var pen = new Pen(Ui.Line)) { g.FillPath(b, p); g.DrawPath(pen, p); }
+        }
+    }
+
+    /// <summary>Left side: drawn printer, status pill, toner cartridges, counters and other supplies.</summary>
+    public class DetailPanel : Panel
+    {
+        public DeviceData Device;
+        public bool Excluded;
+        static readonly Font Title = new Font("Segoe UI", 15f, FontStyle.Bold);
+        static readonly Font Sub = new Font("Segoe UI", 9.5f);
+        static readonly Font Lbl = new Font("Segoe UI Semibold", 9.5f);
+        static readonly Font NumF = new Font("Segoe UI", 15f, FontStyle.Bold);
+        static readonly Font Sec = new Font("Segoe UI Semibold", 10.5f);
+        static readonly Color Green = Color.FromArgb(22, 163, 74), Red = Color.FromArgb(220, 38, 38), Orange = Color.FromArgb(217, 119, 6), Gray = Color.FromArgb(120, 130, 145);
+
+        public DetailPanel() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Ui.Bg; }
+
+        public static (string, Color) StatusOf(DeviceData d)
+        {
+            if (d == null) return ("", Gray);
+            if (!d.reachable) return ("לא מגיב", Gray);
+            var e = d.errors ?? new List<string>();
+            if (e.Contains("jammed")) return ("תקיעת נייר", Red);
+            if (e.Contains("doorOpen")) return ("דלת פתוחה", Red);
+            if (e.Contains("noToner")) return ("נגמר טונר", Red);
+            if (e.Contains("serviceRequested")) return ("נדרש שירות", Red);
+            if (e.Contains("noPaper")) return ("נגמר נייר", Orange);
+            if (e.Contains("lowToner") || Toners(d).Any(s => s.pct.HasValue && s.pct <= 10)) return ("טונר נמוך", Orange);
+            if (e.Contains("lowPaper")) return ("נייר עומד להיגמר", Orange);
+            if (e.Contains("offline")) return ("לא מקוונת", Gray);
+            return ("תקינה", Green);
+        }
+
+        static bool IsToner(Supply s) => s.type == 3 || s.type == 5 || s.type == 21 || ((s.name ?? "").ToLower().Contains("toner") && !(s.name ?? "").ToLower().Contains("waste"));
+        static List<Supply> Toners(DeviceData d) => (d.supplies ?? new List<Supply>()).Where(IsToner).ToList();
+
+        static (Color, string) Tint(Supply s)
+        {
+            var n = ((s.color ?? "") + " " + (s.name ?? "")).ToLower();
+            if (n.Contains("cyan")) return (Color.FromArgb(6, 182, 212), "ציאן");
+            if (n.Contains("magenta")) return (Color.FromArgb(214, 36, 159), "מג'נטה");
+            if (n.Contains("yellow")) return (Color.FromArgb(234, 179, 8), "צהוב");
+            return (Color.FromArgb(34, 34, 34), "שחור");
+        }
+        static int Order(Supply s) { var n = ((s.color ?? "") + " " + (s.name ?? "")).ToLower(); return n.Contains("cyan") ? 1 : n.Contains("magenta") ? 2 : n.Contains("yellow") ? 3 : 0; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            var card = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var p = Ui.Round(card, 14)) using (var b = new SolidBrush(Color.White)) using (var pen = new Pen(Ui.Line)) { g.FillPath(b, p); g.DrawPath(pen, p); }
+            var rtl = new StringFormat(StringFormatFlags.DirectionRightToLeft);
+            var d = Device;
+            if (d == null)
+            {
+                using (var b = new SolidBrush(Ui.Muted)) g.DrawString("בחרו מדפסת מהרשימה כדי לראות טונרים, מונים ומצב.", Sec, b, new RectangleF(24, Height / 2 - 12, Width - 48, 30), new StringFormat { Alignment = StringAlignment.Center });
+                return;
+            }
+            int W = Width, pad = 24;
+            var (stText, stColor) = Excluded ? ("פרטית", Gray) : StatusOf(d);
+
+            // header texts (right side)
+            using (var ink = new SolidBrush(Ui.Ink)) g.DrawString($"{d.manufacturer} {d.model}".Trim(), Title, ink, new RectangleF(pad, 18, W - 2 * pad - 150, 32), rtl);
+            using (var mu = new SolidBrush(Ui.Muted)) g.DrawString($"IP {d.ip}   ·   מס' סידורי {d.serial}" + (string.IsNullOrEmpty(d.location) ? "" : "   ·   " + d.location), Sub, mu, new RectangleF(pad, 52, W - 2 * pad, 20), rtl);
+
+            // status pill (left)
+            var sz = g.MeasureString(stText, Lbl);
+            var pill = new Rectangle(pad, 20, (int)sz.Width + 36, 30);
+            using (var p = Ui.Round(pill, 15)) using (var b = new SolidBrush(Color.FromArgb(30, stColor))) g.FillPath(b, p);
+            using (var b = new SolidBrush(stColor)) { g.FillEllipse(b, pill.Right - 20, pill.Y + 10, 10, 10); g.DrawString(stText, Lbl, b, new RectangleF(pill.X + 6, pill.Y + 5, pill.Width - 28, 22), rtl); }
+
+            int top = 86;
+            // printer illustration (right) + toner cartridges (left of it)
+            var pr = new Rectangle(W - pad - 170, top + 6, 170, 150);
+            DrawPrinter(g, pr, stColor, d.is_color);
+
+            var toners = Toners(d).OrderBy(Order).ToList();
+            int area = W - 2 * pad - 200;
+            using (var b = new SolidBrush(Ui.Ink)) g.DrawString("רמות טונר", Sec, b, new RectangleF(pad, top, area, 22), rtl);
+            if (toners.Count == 0)
+                using (var b = new SolidBrush(Ui.Muted)) g.DrawString("המדפסת לא מדווחת רמות טונר.", Sub, b, new RectangleF(pad, top + 40, area, 22), rtl);
+            int cw = 54, gap = 26, ch = 120;
+            int startX = pad + area - cw;          // first (black) cartridge rightmost
+            for (int i = 0; i < toners.Count && i < 6; i++)
+            {
+                var s = toners[i]; var (col, heb) = Tint(s);
+                int x = startX - i * (cw + gap), y = top + 30;
+                if (x < pad) break;
+                var outer = new Rectangle(x, y, cw, ch);
+                using (var p = Ui.Round(outer, 10)) using (var b = new SolidBrush(Color.FromArgb(241, 244, 248))) using (var pen = new Pen(Ui.Line)) { g.FillPath(b, p); g.DrawPath(pen, p); }
+                int pct = s.pct ?? -1;
+                if (pct >= 0)
+                {
+                    int fh = (int)Math.Round((ch - 8) * Math.Min(100, pct) / 100.0);
+                    if (fh > 0)
+                    {
+                        var fr = new Rectangle(x + 4, y + ch - 4 - fh, cw - 8, fh);
+                        using (var p = Ui.Round(fr, 7)) using (var lg = new LinearGradientBrush(new Rectangle(fr.X - 1, fr.Y - 1, fr.Width + 2, fr.Height + 2), ControlPaint.Light(col, 0.35f), col, 0f)) g.FillPath(lg, p);
+                    }
+                }
+                var pctText = pct >= 0 ? pct + "%" : "?";
+                var pctColor = pct >= 0 && pct <= 10 ? Red : Ui.Ink;
+                using (var b = new SolidBrush(pctColor)) g.DrawString(pctText, Lbl, b, new RectangleF(x - 10, y + ch + 4, cw + 20, 20), new StringFormat { Alignment = StringAlignment.Center });
+                using (var b = new SolidBrush(Ui.Muted)) g.DrawString(heb, Sub, b, new RectangleF(x - 10, y + ch + 22, cw + 20, 20), new StringFormat { Alignment = StringAlignment.Center });
+                if (pct >= 0 && pct <= 10) using (var b = new SolidBrush(Red)) g.FillEllipse(b, x + cw - 12, y - 4, 14, 14);
+            }
+
+            // counters
+            int cy = top + 200;
+            using (var b = new SolidBrush(Ui.Ink)) g.DrawString("מונים", Sec, b, new RectangleF(pad, cy, W - 2 * pad, 22), rtl);
+            var tiles = new List<(string, long?, Color)> { ("מונה כולל", d.counters?.total, Ui.Navy), ("שחור-לבן", d.counters?.bw, Color.FromArgb(55, 65, 81)) };
+            if (d.is_color || (d.counters?.color ?? 0) > 0) tiles.Add(("צבע", d.counters?.color, Color.FromArgb(214, 36, 159)));
+            if ((d.counters?.large ?? 0) > 0) tiles.Add(("A3", d.counters?.large, Color.FromArgb(37, 99, 235)));
+            int tw = Math.Min(190, (W - 2 * pad - (tiles.Count - 1) * 12) / tiles.Count), th = 66;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                var (name, val, col) = tiles[i];
+                var r = new Rectangle(W - pad - (i + 1) * tw - i * 12, cy + 28, tw, th);
+                using (var p = Ui.Round(r, 10)) using (var b = new SolidBrush(Color.FromArgb(246, 248, 251))) using (var pen = new Pen(Ui.Line)) { g.FillPath(b, p); g.DrawPath(pen, p); }
+                using (var b = new SolidBrush(col)) g.FillRectangle(b, r.Right - 5, r.Y + 12, 4, r.Height - 24);
+                using (var b = new SolidBrush(Ui.Muted)) g.DrawString(name, Sub, b, new RectangleF(r.X + 8, r.Y + 8, r.Width - 20, 20), rtl);
+                using (var b = new SolidBrush(Ui.Ink)) g.DrawString(val.HasValue ? val.Value.ToString("N0") : "—", NumF, b, new RectangleF(r.X + 8, r.Y + 28, r.Width - 20, 32), rtl);
+            }
+
+            // other supplies
+            var others = (d.supplies ?? new List<Supply>()).Where(s => !IsToner(s) && s.pct.HasValue).Take(4).ToList();
+            int oy = cy + 28 + th + 18;
+            if (others.Count > 0 && oy + 40 < Height)
+            {
+                using (var b = new SolidBrush(Ui.Ink)) g.DrawString("מתכלים נוספים", Sec, b, new RectangleF(pad, oy, W - 2 * pad, 22), rtl);
+                oy += 28;
+                foreach (var s in others)
+                {
+                    if (oy + 20 > Height - 10) break;
+                    var n = (s.name ?? "").ToLower();
+                    string heb = s.type == 4 || n.Contains("waste") ? "מיכל פסולת" : s.type == 9 || n.Contains("drum") || n.Contains("opc") ? "תוף" : s.type == 15 || n.Contains("fuser") ? "Fuser" : s.name;
+                    int pct = Math.Max(0, Math.Min(100, s.pct.Value));
+                    // waste container: high = bad
+                    bool waste = s.type == 4 || n.Contains("waste");
+                    var col = waste ? (pct >= 90 ? Red : Green) : (pct <= 10 ? Red : pct <= 25 ? Orange : Green);
+                    int labelW = 150, barW = W - 2 * pad - labelW - 60;
+                    using (var b = new SolidBrush(Ui.Ink)) g.DrawString(heb, Sub, b, new RectangleF(W - pad - labelW, oy, labelW, 20), rtl);
+                    var bar = new Rectangle(pad + 50, oy + 5, barW, 10);
+                    using (var p = Ui.Round(bar, 5)) using (var b = new SolidBrush(Color.FromArgb(234, 238, 244))) g.FillPath(b, p);
+                    int fw = (int)(barW * pct / 100.0);
+                    if (fw > 6) using (var p = Ui.Round(new Rectangle(bar.Right - fw, bar.Y, fw, bar.Height), 5)) using (var b = new SolidBrush(col)) g.FillPath(b, p);
+                    using (var b = new SolidBrush(Ui.Muted)) g.DrawString(pct + "%", Sub, b, pad, oy);
+                    oy += 26;
+                }
+            }
+
+            if (Excluded)
+            {
+                using (var veil = new SolidBrush(Color.FromArgb(200, 255, 255, 255))) using (var p = Ui.Round(new Rectangle(1, 80, W - 3, Height - 82), 14)) g.FillPath(veil, p);
+                var box = new Rectangle(W / 2 - 210, Height / 2 - 40, 420, 80);
+                using (var p = Ui.Round(box, 14)) using (var b = new SolidBrush(Ui.Navy)) g.FillPath(b, p);
+                using (var b = new SolidBrush(Color.White))
+                    g.DrawString("מדפסת פרטית – לא נקראת ולא נשלחת\nסמנו אותה ברשימה כדי לחזור לקרוא אותה", Lbl, b, box, new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+            }
+        }
+
+        static void DrawPrinter(Graphics g, Rectangle r, Color led, bool color)
+        {
+            float s = r.Width / 170f;
+            Rectangle R(float x, float y, float w, float h) => new Rectangle((int)(r.X + x * s), (int)(r.Y + y * s), (int)(w * s), (int)(h * s));
+            // shadow
+            using (var b = new SolidBrush(Color.FromArgb(25, 0, 0, 0))) g.FillEllipse(b, R(12, 134, 146, 14));
+            // paper in
+            using (var b = new SolidBrush(Color.White)) using (var pen = new Pen(Ui.Line)) { var p0 = R(44, 0, 82, 40); g.FillRectangle(b, p0); g.DrawRectangle(pen, p0); }
+            // body
+            using (var p = Ui.Round(R(10, 30, 150, 78), 14)) using (var lg = new LinearGradientBrush(R(10, 30, 150, 78), Color.FromArgb(58, 88, 135), Ui.Navy, 90f)) g.FillPath(lg, p);
+            // panel strip
+            using (var p = Ui.Round(R(22, 42, 70, 16), 5)) using (var b = new SolidBrush(Color.FromArgb(18, 30, 52))) g.FillPath(b, p);
+            if (color)
+            {
+                Color[] cs = { Color.FromArgb(34, 34, 34), Color.FromArgb(6, 182, 212), Color.FromArgb(214, 36, 159), Color.FromArgb(234, 179, 8) };
+                for (int i = 0; i < 4; i++) using (var b = new SolidBrush(cs[i])) g.FillRectangle(b, R(28 + i * 15, 47, 10, 6));
+            }
+            // LED
+            using (var glow = new SolidBrush(Color.FromArgb(80, led))) g.FillEllipse(glow, R(128, 40, 22, 22));
+            using (var b = new SolidBrush(led)) g.FillEllipse(b, R(133, 45, 12, 12));
+            // output slot + tray
+            using (var b = new SolidBrush(Color.FromArgb(14, 24, 42))) g.FillRectangle(b, R(30, 84, 110, 6));
+            using (var p = Ui.Round(R(18, 104, 134, 30), 8)) using (var b = new SolidBrush(Color.FromArgb(226, 232, 241))) using (var pen = new Pen(Color.FromArgb(203, 213, 228))) { g.FillPath(b, p); g.DrawPath(pen, p); }
+            using (var b = new SolidBrush(Color.White)) using (var pen = new Pen(Ui.Line)) { var p1 = R(40, 92, 90, 22); g.FillRectangle(b, p1); g.DrawRectangle(pen, p1); }
+            using (var pen = new Pen(Color.FromArgb(203, 213, 228), 2)) { g.DrawLine(pen, R(52, 99, 0, 0).Location, R(116, 99, 0, 0).Location); g.DrawLine(pen, R(52, 106, 0, 0).Location, R(100, 106, 0, 0).Location); }
+            using (var b = new SolidBrush(Color.FromArgb(160, 172, 190))) g.FillRectangle(b, R(70, 124, 30, 4));
         }
     }
 

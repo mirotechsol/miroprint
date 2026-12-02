@@ -531,7 +531,7 @@ on(/^\/customers\/(\d+)$/, async (m, q, main) => {
     <div class="card"><h2>תוכנות קריאת מונים<span class="sp"></span>${canEdit ? '<button class="btn sm" id="newc">+ תוכנה מחוברת לענן</button><button class="btn sm sec" id="newo">+ גרסת אופליין</button>' : ''}</h2>
       ${d.agents.length ? `<div class="tw"><table><thead><tr><th>סוג</th><th>מצב</th><th>מחשב</th><th>גרסה</th><th>נוצר</th><th>קישור להתקנה</th></tr></thead><tbody>
       ${d.agents.map((a) => `<tr style="${a.revoked ? 'opacity:.45' : ''}"><td>${a.mode === 'offline' ? 'אופליין' : 'ענן'}${a.label ? ` · ${esc(a.label)}` : ''}</td><td>${a.revoked ? '<span class="tag">בוטל</span>' : agentDot(a)}</td>
-        <td>${esc(a.hostname || '—')}${connIssue(a)}</td><td class="small">${esc(a.version || '')}</td><td class="small">${dd(a.created_at)}</td>
+        <td>${esc(a.hostname || '—')}${connIssue(a)}${a.dup_host && a.dup_at && nowS() - a.dup_at < 7 * DAY ? `<div class="small" style="margin-top:3px"><span class="tag critical" title="אותו קישור התקנה הותקן על שני מחשבים. מומלץ להסיר מאחד מהם, או ליצור תוכנה נפרדת לכל מחשב.">מותקן גם על ${esc(a.dup_host)}</span></div>` : ''}</td><td class="small">${esc(a.version || '')}</td><td class="small">${dd(a.created_at)}</td>
         <td>${a.revoked ? '' : `<div class="btns"><button class="btn sm sec" data-copy="${esc(a.link)}">העתק קישור</button>
           <a class="btn sm wa" target="_blank" href="https://wa.me/${(c.phone || '').replace(/\D/g, '').replace(/^0/, '972')}?text=${encodeURIComponent(`שלום, זה הקישור להתקנת תוכנת קריאת המונים:\n${a.link}\nמורידים, פותחים ולוחצים "אישור" עד הסוף. תודה!`)}">וואטסאפ</a>
           <button class="btn sm sec" data-mail="${a.id}">מייל</button>${canEdit ? `<button class="btn sm bad" data-revoke="${a.id}">ביטול</button>` : ''}</div>`}</td></tr>`).join('')}</tbody></table></div>`
@@ -950,6 +950,10 @@ on(/^\/settings$/, async (m, q, main) => {
         <label class="btn sec" style="cursor:pointer">העלאת לוגו<input type="file" id="logofile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
         ${d.has_logo ? '<button class="btn bad" id="logodel">הסרה</button>' : ''}
       </div></div>` : ''}
+    ${d && isDealer ? `<div class="card"><h2>${I('calls')} קיצורי תקלות בדף פתיחת הקריאה</h2>
+      <p class="small muted">אלה הכפתורים שהלקוח רואה אחרי סריקת ה-QR. אפשר לשנות שמות, להוסיף סוגים משלך ולבחור אייקון.</p>
+      <div id="iss-list"></div>
+      <div class="btns" style="margin-top:12px"><button class="btn sec" id="iss-add">+ הוספת סוג</button><button class="btn" id="iss-save">שמירה</button><button class="btn sec" id="iss-reset">חזרה לברירת מחדל</button></div></div>` : ''}
     ${d ? `<div class="card"><h2>הגדרות העסק</h2><form id="df">
       <div class="row"><div class="f"><label>שם העסק</label><input name="company" value="${esc(d.company)}" ${isDealer ? '' : 'disabled'}></div><div class="f"><label>טלפון</label><input name="phone" value="${esc(d.phone || '')}" ${isDealer ? '' : 'disabled'}></div></div>
       <div class="row"><div class="f"><label>התרעת טונר נמוך מתחת ל- (%)</label><input name="toner_threshold" type="number" min="1" max="50" value="${d.toner_threshold}" ${isDealer ? '' : 'disabled'}></div>
@@ -963,6 +967,25 @@ on(/^\/settings$/, async (m, q, main) => {
       : `<p class="muted">מוסיף שכבת הגנה: גם מי שישיג את הסיסמה לא יוכל להיכנס בלי הטלפון שלך.${ME.user.role === 'super' ? ' <b>חובה לחשבון המנהל הראשי.</b>' : ' מומלץ מאוד.'}</p>
          <button class="btn" id="tfa-on">הפעלת אימות דו-שלבי</button>`}</div>
     <div class="card"><h2>שינוי סיסמה</h2><form id="pf" class="row"><div><label>סיסמה נוכחית</label><input name="old" type="password" required></div><div><label>סיסמה חדשה</label><input name="password" type="password" minlength="8" required></div><div style="flex:0"><button class="btn">עדכון</button></div></form></div>`;
+  if ($('#iss-list')) {
+    const ICON_HE = { jam: 'תקיעה', toner: 'טונר', noprint: 'לא מדפיסה', quality: 'איכות', paper: 'נייר', scan: 'סריקה', error: 'שגיאה', network: 'רשת', wrench: 'כלי עבודה', staple: 'סיכות/גימור', phone: 'טלפון', other: 'אחר' };
+    let { issues, icons, paths } = await api('/api/dealer/report-issues');
+    const tileIcon = (k) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k] || paths.other}"/></svg>`;
+    const draw = () => {
+      $('#iss-list').innerHTML = issues.map((x, i) => `<div class="row" style="margin-bottom:8px;align-items:center">
+        <div style="flex:0 0 32px;min-width:32px;color:var(--pri)">${tileIcon(x.icon)}</div>
+        <div style="flex:3"><input data-i="${i}" data-k="label" value="${esc(x.label)}" maxlength="40" aria-label="שם הקיצור"></div>
+        <div style="flex:1.4"><select data-i="${i}" data-k="icon" aria-label="אייקון">${icons.map((ic) => `<option value="${ic}" ${ic === x.icon ? 'selected' : ''}>${ICON_HE[ic] || ic}</option>`).join('')}</select></div>
+        <div style="flex:0 0 auto;min-width:0" class="btns"><button class="btn sm sec" data-up="${i}" aria-label="למעלה" ${i === 0 ? 'disabled' : ''}>&uarr;</button><button class="btn sm bad" data-del="${i}" aria-label="מחיקה">&times;</button></div></div>`).join('');
+      $$('#iss-list [data-k]').forEach((el) => (el.oninput = el.onchange = () => { issues[+el.dataset.i][el.dataset.k] = el.value; if (el.dataset.k === 'icon') draw(); }));
+      $$('#iss-list [data-del]').forEach((b) => (b.onclick = () => { issues.splice(+b.dataset.del, 1); draw(); }));
+      $$('#iss-list [data-up]').forEach((b) => (b.onclick = () => { const i = +b.dataset.up; [issues[i - 1], issues[i]] = [issues[i], issues[i - 1]]; draw(); }));
+    };
+    draw();
+    $('#iss-add').onclick = () => { if (issues.length >= 16) return toast('עד 16 סוגים', true); issues.push({ label: '', icon: 'wrench' }); draw(); $$('#iss-list input').pop().focus(); };
+    $('#iss-save').onclick = async () => { try { issues = (await api('/api/dealer/report-issues', { method: 'PUT', body: { issues } })).issues; draw(); toast('נשמר – הלקוחות יראו את הקיצורים החדשים'); } catch (e) { fail(e); } };
+    $('#iss-reset').onclick = async () => { if (!(await confirmBox('לחזור לרשימת ברירת המחדל?'))) return; issues = (await api('/api/dealer/report-issues', { method: 'PUT', body: { reset: true } })).issues; draw(); };
+  }
   const lf = $('#logofile');
   if (lf) lf.onchange = async () => {
     const f = lf.files[0];
@@ -1149,7 +1172,7 @@ const AUDIT_HE = {
   '2fa_reset_by_admin': 'איפוס אימות דו-שלבי ע"י מנהל', recovery_code_used: 'כניסה עם קוד שחזור', recovery_regenerated: 'קודי שחזור חדשים',
   customer_created: 'לקוח נוצר', customer_deleted: 'לקוח נמחק', agent_created: 'תוכנה נוצרה', agent_revoked: 'תוכנה בוטלה',
   device_deleted: 'מכשיר נמחק', meter_read_deleted: 'קריאת מונה נמחקה', offline_import: 'ייבוא קובץ אופליין', tech_added: 'טכנאי נוסף',
-  tech_removed: 'טכנאי הוסר', logo_changed: 'לוגו עודכן', report_qr_rotated: 'קוד QR לקריאות הוחלף', logo_removed: 'לוגו הוסר', dealer_settings_changed: 'שינוי הגדרות עסק', settings_changed: 'שינוי הגדרות מערכת', dealer_updated: 'עדכון משכיר', call_cancelled: 'קריאה בוטלה',
+  tech_removed: 'טכנאי הוסר', logo_changed: 'לוגו עודכן', report_qr_rotated: 'קוד QR לקריאות הוחלף', report_issues_changed: 'קיצורי תקלות עודכנו', logo_removed: 'לוגו הוסר', dealer_settings_changed: 'שינוי הגדרות עסק', settings_changed: 'שינוי הגדרות מערכת', dealer_updated: 'עדכון משכיר', call_cancelled: 'קריאה בוטלה',
 };
 const AUDIT_BAD = ['login_failed', 'login_locked', '2fa_failed', '2fa_disabled', 'customer_deleted', 'device_deleted', 'recovery_code_used', '2fa_reset_by_admin'];
 on(/^\/audit$/, async (m, q, main) => {

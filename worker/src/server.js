@@ -484,9 +484,17 @@ async function processReport(env, agent, payload, source = 'agent') {
   const pts = num(payload.ts);
   const ts = pts && pts <= t && pts > t - 30 * DAY ? pts : t; // queued (offline/stick) and file reports keep their original time
 
+  // printers the customer marked as private in the desktop app: hide them and stop updating
+  const excl = new Set((Array.isArray(payload.excluded) ? payload.excluded : []).slice(0, 200).map((x) => cleanSerial({ serial: x })));
+  for (const sn of excl) {
+    const dv = bySerial.get(sn);
+    if (dv && !dv.excluded) await run(env, 'UPDATE devices SET hidden=1, excluded=1 WHERE id=?', dv.id);
+  }
   for (const d of (payload.devices || []).slice(0, 500)) {
     const serial = cleanSerial(d);
+    if (excl.has(serial)) continue;
     let dev = bySerial.get(serial);
+    if (dev && dev.excluded && d.reachable !== false) { await run(env, 'UPDATE devices SET hidden=0, excluded=0 WHERE id=?', dev.id); dev.hidden = 0; dev.excluded = 0; }
     const c = d.counters || {};
     let total = num(c.total), bw = num(c.bw), color = num(c.color), large = num(c.large);
     const isColor = d.is_color ? 1 : 0;
@@ -576,7 +584,47 @@ async function notifyAssignee(env, callId, origin) {
 
 
 // ---------- public QR reporting (sticker on the machine) ----------
-const ISSUES = { jam: 'תקיעת נייר', toner: 'נגמר טונר / הדפסה חלשה', noprint: 'המכונה לא מדפיסה / לא מצלמת', quality: 'איכות הדפסה ירודה (פסים, כתמים)', paper: 'נגמר נייר / בעיה במגש', scan: 'בעיה בסריקה', error: 'הודעת שגיאה על המסך', other: 'אחר' };
+const ISSUE_ICONS = {
+  jam: 'M6 3h9l3 3v15H6zM9 9l2 2-2 2 2 2-2 2M14 9l-2 2 2 2-2 2 2 2',
+  toner: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
+  noprint: 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M9 13l6 6M15 13l-6 6',
+  quality: 'M4 4h16v16H4zM8 4v16M12 4v16M16 4v16',
+  paper: 'M7 3h10v4H7zM4 9h16v5H4zM7 14h10v7H7z',
+  scan: 'M3 10h18v8H3zM6 10l4-6h8M7 14h6',
+  error: 'M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01',
+  network: 'M5 12.6a10 10 0 0 1 14 0M8.5 16.1a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 20 0M12 20h.01',
+  wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z',
+  staple: 'M8 3h8v6H8zM5 9h14v12H5zM9 14h6',
+  phone: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z',
+  other: 'M5 12h.01M12 12h.01M19 12h.01',
+};
+const DEFAULT_ISSUES = [
+  { id: 'jam', label: 'תקיעת נייר', icon: 'jam' }, { id: 'toner', label: 'נגמר טונר / הדפסה חלשה', icon: 'toner' },
+  { id: 'noprint', label: 'לא מדפיסה / לא מצלמת', icon: 'noprint' }, { id: 'quality', label: 'פסים או כתמים בהדפסה', icon: 'quality' },
+  { id: 'paper', label: 'בעיה במגש / נגמר נייר', icon: 'paper' }, { id: 'scan', label: 'בעיה בסריקה', icon: 'scan' },
+  { id: 'error', label: 'הודעת שגיאה על המסך', icon: 'error' }, { id: 'other', label: 'אחר', icon: 'other' },
+];
+function issuesFor(dealer) {
+  try {
+    const list = JSON.parse(dealer?.report_issues || 'null');
+    if (Array.isArray(list) && list.length) return list;
+  } catch {}
+  return DEFAULT_ISSUES;
+}
+function cleanIssues(list) {
+  if (!Array.isArray(list)) throw new Error('רשימה לא תקינה');
+  const out = [];
+  for (const x of list.slice(0, 16)) {
+    const label = String(x?.label || '').trim().slice(0, 40);
+    if (!label) continue;
+    const icon = ISSUE_ICONS[x.icon] ? x.icon : 'wrench';
+    const id = /^[a-z0-9]{1,12}$/.test(x.id || '') ? x.id : 'c' + rnd(6);
+    if (!out.some((o) => o.id === id)) out.push({ id, label, icon });
+  }
+  if (!out.length) throw new Error('צריך לפחות סוג תקלה אחד');
+  return out;
+}
+const ico = (name, size = 26) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ISSUE_ICONS[name] || ISSUE_ICONS.other}"/></svg>`;
 async function ensureReportToken(env, c) {
   if (c.report_token) return c.report_token;
   const t = rnd(20);
@@ -584,20 +632,38 @@ async function ensureReportToken(env, c) {
   return (await first(env, 'SELECT report_token FROM customers WHERE id=?', c.id)).report_token;
 }
 function reportShell(title, inner, head = '') {
-  return `<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+  return `<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#13294B"><title>${esc(title)}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap"><style>
-body{margin:0;font-family:Heebo,Arial,sans-serif;background:#F4F6FA;color:#0F1B2D;overflow-x:hidden}
-.wrap{position:relative;max-width:480px;margin:0 auto;padding:20px 16px 40px}.brand{display:flex;align-items:center;gap:8px;justify-content:center;margin:6px 0 18px;font-weight:800;font-size:20px;letter-spacing:.5px;color:#13294B}.brand b{color:#F2A900}
-.head{text-align:center;margin:6px 0 18px}.head img{max-height:64px;max-width:240px;object-fit:contain}.head .co{font-weight:800;font-size:20px;color:#13294B}
-.head{text-align:center;margin:6px 0 18px}.head img{max-height:64px;max-width:240px;object-fit:contain}.head .co{font-weight:800;font-size:20px;color:#13294B}
-.card{background:#fff;border:1px solid #E3E8F1;border-radius:16px;padding:20px;margin-bottom:14px}h1{font-size:22px;margin:0 0 4px}.mut{color:#5B6B82;font-size:14px}
-label{display:block;font-size:14px;color:#5B6B82;margin:14px 0 6px}input,select,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #D3DBE7;border-radius:10px;font:inherit;font-size:16px;background:#fff}
-textarea{min-height:80px}.iss{display:grid;grid-template-columns:1fr 1fr;gap:8px}.iss label{margin:0;border:1px solid #D3DBE7;border-radius:10px;padding:12px 10px;color:#0F1B2D;font-size:14px;display:flex;gap:8px;align-items:center}
-.iss input{width:auto}button{width:100%;margin-top:18px;padding:14px;border:0;border-radius:12px;background:#13294B;color:#fff;font:inherit;font-weight:700;font-size:17px}
-button.sec{background:#fff;color:#B91C1C;border:1px solid #F3C3C3;margin-top:10px}.ok{background:#DCFCE7;color:#166534;border-radius:12px;padding:14px;font-weight:700}.hp{position:absolute;top:0;right:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;border:0;padding:0}
-.call{border-top:1px solid #EEF2F7;padding-top:12px;margin-top:12px}.tag{display:inline-block;background:#FEF3C7;color:#92400E;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700}
-</style></head><body><div class="wrap">${head}${inner}</div></body></html>`;
+*{box-sizing:border-box}body{margin:0;font-family:Heebo,Arial,sans-serif;background:#F4F6FA;color:#0F1B2D;overflow-x:hidden}
+.top{background:#13294B;color:#fff;padding:22px 18px 64px;text-align:center}.top .lg{display:inline-flex;background:#fff;border-radius:14px;padding:8px 14px;margin-bottom:12px}
+.top .lg img{max-height:48px;max-width:200px;object-fit:contain;display:block}.top .co{font-weight:800;font-size:18px;margin-bottom:10px}
+.top h1{margin:0;font-size:24px;font-weight:800}.top p{margin:4px 0 0;color:#C9D3E3;font-size:15px}
+.wrap{position:relative;max-width:520px;margin:-46px auto 0;padding:0 14px 32px}
+.card{background:#fff;border-radius:18px;padding:18px;margin-bottom:14px;box-shadow:0 6px 24px rgba(19,41,75,.08)}
+.step{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;margin:0 0 12px}.step b{width:26px;height:26px;border-radius:50%;background:#F2A900;color:#13294B;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-height:100px;padding:12px 8px;border:2px solid #E3E8F1;border-radius:14px;background:#fff;color:#13294B;font-size:14px;font-weight:500;line-height:1.3;cursor:pointer}
+.tile input{position:absolute;opacity:0;pointer-events:none}.tile svg{color:#13294B}
+.tile:has(input:checked){border-color:#13294B;background:#F2F6FC;box-shadow:inset 0 0 0 1px #13294B}.tile:has(input:checked) svg{color:#F2A900}
+.tile:has(input:focus-visible){outline:3px solid #9DB6E3}
+.mach{display:flex;flex-direction:column;gap:8px}.mach .tile{flex-direction:row;justify-content:flex-start;min-height:60px;padding:10px 14px;text-align:right;gap:12px}
+.mach .tile small{display:block;color:#5B6B82;font-weight:400}
+label.f{display:block;font-size:14px;color:#5B6B82;margin:12px 0 6px}input.t,textarea{width:100%;padding:13px;border:1px solid #D3DBE7;border-radius:12px;font:inherit;font-size:16px;background:#fff}
+textarea{min-height:84px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{width:100%;margin-top:6px;padding:16px;border:0;border-radius:14px;background:#13294B;color:#fff;font:inherit;font-weight:800;font-size:18px;cursor:pointer}
+button.sec{background:#fff;color:#B91C1C;border:1.5px solid #F3C3C3;font-size:16px;font-weight:700;padding:13px}
+.ok{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:8px 0 4px}.ok .ck{width:64px;height:64px;border-radius:50%;background:#DCFCE7;color:#15803D;display:flex;align-items:center;justify-content:center}
+.ok h2{margin:6px 0 0;font-size:22px}.mut{color:#5B6B82;font-size:14px;text-align:center}.mut a{color:#13294B;font-weight:700}
+.hp{position:absolute;top:0;right:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;border:0;padding:0}
+.call{display:flex;align-items:center;gap:10px;border-top:1px solid #EEF2F7;padding-top:12px;margin-top:12px}.call div{flex:1}.call form{flex-shrink:0}.call button{width:auto;padding:9px 12px;font-size:14px;margin:0}
+.tag{display:inline-block;background:#FEF3C7;color:#92400E;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700}
+</style></head><body>${head}<div class="wrap">${inner}</div></body></html>`;
 }
+function reportHead(token, dealer, title, sub) {
+  const logo = dealer?.logo ? `<div class="lg"><img src="/r/${token}/logo?v=${dealer.logo_ver || 0}" alt="${esc(dealer.company)}"></div>` : `<div class="co">${esc(dealer?.company || '')}</div>`;
+  return `<header class="top">${logo}<h1>${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</header>`;
+}
+const CHECK_SVG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>';
 function openCallsFromCookies(req) {
   const out = [];
   for (const m of (req.headers.get('cookie') || '').matchAll(/(?:^|;\s*)mpc_(\d+)=([a-z0-9]{24})/g)) out.push({ id: +m[1], ct: m[2] });
@@ -605,32 +671,33 @@ function openCallsFromCookies(req) {
 }
 async function reportPage(req, env, ctx, token, origin, sub) {
   const c = await first(env, 'SELECT * FROM customers WHERE report_token=?', token);
-  if (!c) return html(reportShell('קישור לא תקין', '<div class="card"><h1>הקישור לא תקין</h1><p class="mut">ייתכן שהמדבקה הוחלפה. פנו לספק השירות.</p></div>'), 404);
+  if (!c) return html(reportShell('קישור לא תקין', '<div class="card"><div class="ok"><h2>הקישור לא תקין</h2><p class="mut">ייתכן שהמדבקה הוחלפה. פנו לספק השירות.</p></div></div>', '<header class="top"><h1>דיווח על תקלה</h1></header>'), 404);
   const dealer = await first(env, 'SELECT * FROM dealers WHERE id=?', c.dealer_id);
   if (sub === 'logo') {
     if (!dealer?.logo || !['image/png', 'image/jpeg', 'image/webp'].includes(dealer.logo_type)) return new Response('not found', { status: 404 });
     return new Response(unb64(dealer.logo), { headers: { 'content-type': dealer.logo_type, 'cache-control': 'public, max-age=86400', 'content-security-policy': "default-src 'none'" } });
   }
-  const head = `<div class="head">${dealer?.logo ? `<img src="/r/${token}/logo?v=${dealer.logo_ver || 0}" alt="${esc(dealer.company)}">` : `<div class="co">${esc(dealer?.company || '')}</div>`}</div>`;
   const ip = ipOf(req);
   const phoneLine = dealer?.phone ? `<p class="mut">לשאלות: <a href="tel:${esc(dealer.phone)}" dir="ltr">${esc(dealer.phone)}</a></p>` : '';
+  const head = (t, st) => reportHead(token, dealer, t, st);
+  const issues = issuesFor(dealer);
   if (req.method === 'POST' && sub === 'cancel') {
     const f = await req.formData();
     const call = await first(env, 'SELECT * FROM service_calls WHERE id=? AND customer_id=?', num(f.get('call')), c.id);
-    if (!call || !call.cancel_token || !safeEqual(call.cancel_token, f.get('ct'))) return html(reportShell('שגיאה', '<div class="card"><h1>לא ניתן לבטל</h1></div>', head), 403);
+    if (!call || !call.cancel_token || !safeEqual(call.cancel_token, f.get('ct'))) return html(reportShell('שגיאה', '<div class="card"><div class="ok"><h2>לא ניתן לבטל</h2></div></div>', head('דיווח על תקלה')), 403);
     if (['open', 'accepted'].includes(call.status)) {
       await run(env, `UPDATE service_calls SET status='cancelled', closed_at=?, actions=? WHERE id=?`, now(), 'בוטלה ע״י הלקוח – התקלה הסתדרה', call.id);
       ctx.waitUntil(pushDealer(env, c.dealer_id, { title: `הלקוח ביטל קריאה – ${c.name}`, body: `${call.title}: התקלה הסתדרה`, url: `/#/customers/${c.id}` }).catch(() => {}));
     }
-    return new Response(reportShell('הקריאה בוטלה', `<div class="card"><div class="ok">הקריאה בוטלה. תודה שעדכנתם!</div><p class="mut" style="margin-top:14px">אם התקלה חוזרת אפשר לסרוק שוב את הקוד.</p></div>`, head),
+    return new Response(reportShell('הקריאה בוטלה', `<div class="card"><div class="ok"><div class="ck">${CHECK_SVG}</div><h2>הקריאה בוטלה</h2><p class="mut">תודה שעדכנתם! אם התקלה חוזרת, אפשר לסרוק שוב את הקוד.</p></div></div>`, head('תודה!')),
       { headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': `mpc_${call.id}=; Path=/r/${token}; Max-Age=0; HttpOnly; Secure; SameSite=Lax` } });
   }
   if (req.method === 'POST') {
-    if (await lockState(env, ['q:' + ip])) return html(reportShell('נסו מאוחר יותר', '<div class="card"><h1>נשלחו יותר מדי קריאות</h1><p class="mut">נסו שוב בעוד כרבע שעה, או התקשרו לספק השירות.</p>' + phoneLine + '</div>', head), 429);
+    if (await lockState(env, ['q:' + ip])) return html(reportShell('נסו מאוחר יותר', '<div class="card"><div class="ok"><h2>נשלחו יותר מדי קריאות</h2><p class="mut">נסו שוב בעוד כרבע שעה, או התקשרו לספק השירות.</p>' + phoneLine + '</div></div>', head('דיווח על תקלה')), 429);
     await registerFail(env, 'q:' + ip, 6);
     const f = await req.formData();
-    if (String(f.get('website') || '')) return html(reportShell('נשלח', '<div class="card"><div class="ok">הקריאה נשלחה</div></div>', head));
-    const issue = ISSUES[f.get('issue')] ? String(f.get('issue')) : 'other';
+    if (String(f.get('website') || '')) return html(reportShell('נשלח', '<div class="card"><div class="ok"><h2>הקריאה נשלחה</h2></div></div>', head('תודה!')));
+    const issue = issues.find((x) => x.id === String(f.get('issue') || '')) || { label: 'אחר' };
     const name = String(f.get('name') || '').trim().slice(0, 60), phone = String(f.get('phone') || '').trim().slice(0, 20);
     const details = String(f.get('details') || '').trim().slice(0, 600);
     let dev = num(f.get('device_id'));
@@ -641,20 +708,20 @@ async function reportPage(req, env, ctx, token, origin, sub) {
     const desc = [details, name || phone ? `דיווח: ${name}${phone ? ' · ' + phone : ''}` : ''].filter(Boolean).join('\n');
     const r = await run(env,
       `INSERT INTO service_calls(dealer_id,customer_id,device_id,title,description,priority,status,created_at,source,reporter,reporter_phone,cancel_token)
-       VALUES(?,?,?,?,?,'normal','open',?,'qr',?,?,?)`, c.dealer_id, c.id, dev, ISSUES[issue], desc, now(), name, phone, ct);
+       VALUES(?,?,?,?,?,'normal','open',?,'qr',?,?,?)`, c.dealer_id, c.id, dev, issue.label, desc, now(), name, phone, ct);
     const id = r.meta.last_row_id;
     ctx.waitUntil((async () => {
-      await pushDealer(env, c.dealer_id, { title: `קריאה חדשה מהלקוח – ${c.name}`, body: `${ISSUES[issue]}${devName ? ' · ' + devName : ''}${name ? ' · ' + name : ''}`, url: '/#/calls' }).catch(() => {});
+      await pushDealer(env, c.dealer_id, { title: `קריאה חדשה מהלקוח – ${c.name}`, body: `${issue.label}${devName ? ' · ' + devName : ''}${name ? ' · ' + name : ''}`, url: '/#/calls' }).catch(() => {});
       if (dealer?.qr_email) {
         const owner = await first(env, `SELECT email FROM users WHERE dealer_id=? AND role='dealer' AND active=1 ORDER BY id LIMIT 1`, c.dealer_id);
         if (owner) await sendMail(env, { to: owner.email, subject: `קריאה חדשה מהלקוח – ${c.name}`, html: mailLayout('קריאת שירות מהלקוח',
-          `<b>לקוח:</b> ${esc(c.name)}<br><b>תקלה:</b> ${esc(ISSUES[issue])}${devName ? '<br><b>מכשיר:</b> ' + esc(devName) : ''}${details ? '<br><b>פרטים:</b> ' + esc(details) : ''}${name ? '<br><b>מדווח:</b> ' + esc(name) : ''}${phone ? ' · ' + esc(phone) : ''}${btn(origin + '/#/calls', 'לצפייה ושיוך טכנאי')}`) }).catch(() => {});
+          `<b>לקוח:</b> ${esc(c.name)}<br><b>תקלה:</b> ${esc(issue.label)}${devName ? '<br><b>מכשיר:</b> ' + esc(devName) : ''}${details ? '<br><b>פרטים:</b> ' + esc(details) : ''}${name ? '<br><b>מדווח:</b> ' + esc(name) : ''}${phone ? ' · ' + esc(phone) : ''}${btn(origin + '/#/calls', 'לצפייה ושיוך טכנאי')}`) }).catch(() => {});
       }
     })());
-    return new Response(reportShell('הקריאה נשלחה', `<div class="card"><div class="ok">הקריאה נשלחה (מס׳ ${id})</div>
-      <p class="mut" style="margin-top:14px">${esc(dealer?.company || 'ספק השירות')} קיבלו הודעה ויטפלו בהקדם.</p>${phoneLine}
+    return new Response(reportShell('הקריאה נשלחה', `<div class="card"><div class="ok"><div class="ck">${CHECK_SVG}</div><h2>הקריאה נשלחה</h2>
+      <p class="mut">מספר קריאה ${id} · ${esc(issue.label)}${devName ? ' · ' + esc(devName) : ''}</p><p class="mut">${esc(dealer?.company || 'ספק השירות')} קיבלו הודעה ויטפלו בהקדם.</p>${phoneLine}</div>
       <form method="post" action="/r/${token}/cancel"><input type="hidden" name="call" value="${id}"><input type="hidden" name="ct" value="${ct}">
-      <button class="sec">התקלה הסתדרה – ביטול הקריאה</button></form></div>`, head),
+      <button class="sec">התקלה הסתדרה – ביטול הקריאה</button></form></div>`, head('תודה!', 'הקריאה התקבלה')),
       { headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': `mpc_${id}=${ct}; Path=/r/${token}; Max-Age=${30 * DAY}; HttpOnly; Secure; SameSite=Lax` } });
   }
   // GET: the form (+ calls this phone opened that are still open)
@@ -664,17 +731,22 @@ async function reportPage(req, env, ctx, token, origin, sub) {
     const call = await first(env, `SELECT id, title, status, created_at, cancel_token FROM service_calls WHERE id=? AND customer_id=? AND status IN ('open','accepted')`, k.id, c.id);
     if (call && safeEqual(call.cancel_token, k.ct)) mine.push({ ...call, ct: k.ct });
   }
-  const mineHtml = mine.length ? `<div class="card"><h1 style="font-size:18px">קריאות פתוחות ששלחתם</h1>${mine.map((m) => `<div class="call"><b>${esc(m.title)}</b> <span class="tag">${m.status === 'accepted' ? 'בטיפול' : 'פתוחה'}</span>
-    <form method="post" action="/r/${token}/cancel"><input type="hidden" name="call" value="${m.id}"><input type="hidden" name="ct" value="${m.ct}"><button class="sec">התקלה הסתדרה – ביטול</button></form></div>`).join('')}</div>` : '';
-  return html(reportShell('דיווח על תקלה', `${mineHtml}<div class="card"><h1>דיווח על תקלה במכונה</h1><p class="mut">${esc(c.name)} · ${esc(dealer?.company || '')}</p>
-    <form method="post" action="/r/${token}">
-      ${devices.length > 1 ? `<label for="dv">איזו מכונה?</label><select id="dv" name="device_id"><option value="">לא בטוח/ה</option>${devices.map((x) => `<option value="${x.id}">${esc(x.label || x.model || 'מכונה')}${x.location ? ' – ' + esc(x.location) : ''}</option>`).join('')}</select>` : devices.length === 1 ? `<input type="hidden" name="device_id" value="${devices[0].id}">` : ''}
-      <label>מה קרה?</label><div class="iss">${Object.entries(ISSUES).map(([k, v], i) => `<label><input type="radio" name="issue" value="${k}" ${i === 0 ? 'checked' : ''}>${esc(v)}</label>`).join('')}</div>
-      <label for="dt">פרטים נוספים (לא חובה)</label><textarea id="dt" name="details" maxlength="600"></textarea>
-      <label for="nm">שם (לא חובה)</label><input id="nm" name="name" maxlength="60" autocomplete="name">
-      <label for="ph">טלפון לחזרה (לא חובה)</label><input id="ph" name="phone" type="tel" maxlength="20" dir="ltr" autocomplete="tel">
-      <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <button>שליחת קריאה</button></form>${phoneLine}</div>`, head));
+  const mineHtml = mine.length ? `<div class="card"><div class="step">קריאות פתוחות ששלחתם</div>${mine.map((m) => `<div class="call"><div><b>${esc(m.title)}</b><br><span class="tag">${m.status === 'accepted' ? 'בטיפול' : 'פתוחה'}</span></div>
+    <form method="post" action="/r/${token}/cancel"><input type="hidden" name="call" value="${m.id}"><input type="hidden" name="ct" value="${m.ct}"><button class="sec">הסתדר – ביטול</button></form></div>`).join('')}</div>` : '';
+  let n = 0;
+  const machines = devices.length > 1 ? `<div class="card"><div class="step"><b>${++n}</b>איזו מכונה?</div><div class="mach">
+      ${devices.map((x, i) => `<label class="tile"><input type="radio" name="device_id" value="${x.id}" ${i === 0 ? 'checked' : ''}>${ico('noprint', 26).replace(ISSUE_ICONS.noprint, 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z')}<span><b>${esc(x.label || x.model || 'מכונה')}</b>${x.location ? `<small>${esc(x.location)}</small>` : ''}</span></label>`).join('')}
+      <label class="tile"><input type="radio" name="device_id" value="">${ico('other', 26)}<span>לא בטוח/ה</span></label></div></div>`
+    : devices.length === 1 ? `<input type="hidden" name="device_id" value="${devices[0].id}">` : '';
+  return html(reportShell('דיווח על תקלה', `${mineHtml}<form method="post" action="/r/${token}">${machines}
+    <div class="card"><div class="step"><b>${++n}</b>מה קרה?</div><div class="grid">
+      ${issues.map((x, i) => `<label class="tile"><input type="radio" name="issue" value="${esc(x.id)}" ${i === 0 ? 'checked' : ''}>${ico(x.icon, 30)}<span>${esc(x.label)}</span></label>`).join('')}</div></div>
+    <div class="card"><div class="step"><b>${++n}</b>פרטים (לא חובה)</div>
+      <textarea name="details" maxlength="600" placeholder="מה בדיוק קרה? איפה נתקע?" aria-label="פרטים"></textarea>
+      <div class="two"><div><label class="f" for="nm">שם</label><input class="t" id="nm" name="name" maxlength="60" autocomplete="name"></div>
+      <div><label class="f" for="ph">טלפון לחזרה</label><input class="t" id="ph" name="phone" type="tel" maxlength="20" dir="ltr" autocomplete="tel"></div></div></div>
+    <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <button>שליחת קריאה</button></form>${phoneLine}`, head('דיווח על תקלה', `${c.name}`)));
 }
 
 // ---------- offline report files ----------
@@ -1259,6 +1331,20 @@ async function handle(req, env, ctx) {
     }
   }
 
+  if (path === '/api/dealer/report-issues') {
+    if (!dealer) return err('אין חשבון משכיר', 400);
+    if (M === 'GET') return J({ issues: issuesFor(dealer), icons: Object.keys(ISSUE_ICONS), paths: ISSUE_ICONS, defaults: DEFAULT_ISSUES });
+    if (M === 'PUT') {
+      if (user.role !== 'dealer') return err('אין הרשאה', 403);
+      const b = await body(req);
+      let list;
+      try { list = b.reset ? null : cleanIssues(b.issues); } catch (e) { return err(e.message); }
+      await run(env, 'UPDATE dealers SET report_issues=? WHERE id=?', list ? JSON.stringify(list) : null, dealer.id);
+      await audit(env, req, user, 'report_issues_changed');
+      return J({ ok: true, issues: list || DEFAULT_ISSUES });
+    }
+  }
+
   // billing (allowed even when expired)
   if (M === 'GET' && path === '/api/billing') {
     const s = await getSettings(env);
@@ -1815,6 +1901,12 @@ async function agentApi(req, env, ctx, path, url) {
     profiles_version: s.profiles_version || '0',
     alt_urls: (s.alt_server_urls || '').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => /^https:\/\//.test(x)),
   };
+  // same install link used on two computers: both report with one token – remember the second hostname
+  const checkDup = async (b) => {
+    const h = String(b?.hostname || '').slice(0, 60);
+    if (!h || !agent.hostname || h === agent.hostname) return;
+    if (agent.last_seen && now() - agent.last_seen < 3600) await run(env, 'UPDATE agents SET dup_host=?, dup_at=? WHERE id=?', h, now(), agent.id);
+  };
   const saveIssue = async (b) => {
     if (!b || !b.issue || typeof b.issue !== 'object') return;
     const i = b.issue;
@@ -1826,6 +1918,7 @@ async function agentApi(req, env, ctx, path, url) {
   const M = req.method;
   if (M === 'POST' && path === '/api/agent/hello') {
     const b = await body(req);
+    await checkDup(b);
     await saveIssue(b);
     await run(env, 'UPDATE agents SET last_seen=?, hostname=?, version=?, last_ip=? WHERE id=?',
       now(), b.hostname, b.version, req.headers.get('cf-connecting-ip'), agent.id);
@@ -1845,6 +1938,7 @@ async function agentApi(req, env, ctx, path, url) {
   }
   if (M === 'POST' && path === '/api/agent/report') {
     const b = await body(req);
+    await checkDup(b);
     const r = await processReport(env, agent, b, 'agent');
     if (r.newAlerts.length) {
       const customer = await first(env, 'SELECT * FROM customers WHERE id=?', agent.customer_id);

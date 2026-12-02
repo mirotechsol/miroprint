@@ -314,6 +314,34 @@ const agRow = ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'ci')
 assert.equal(JSON.parse(agRow.conn_issue).filter, 'נטפרי');
 console.log('✔ agent ping, connection-issue report shown on agent, fallback urls');
 
+// dealer quick-issue shortcuts + duplicate install detection
+let iss = ok(await call('dealer', 'GET', '/api/dealer/report-issues'), 'iss');
+assert.equal(iss.issues[0].id, 'jam');
+assert.equal((await call('tech', 'PUT', '/api/dealer/report-issues', { issues: [] })).s, 403);
+assert.equal((await call('dealer', 'PUT', '/api/dealer/report-issues', { issues: [] })).s, 400);
+iss = ok(await call('dealer', 'PUT', '/api/dealer/report-issues', { issues: [{ label: 'נגמרו הסיכות', icon: 'staple' }, { id: 'jam', label: 'תקיעה', icon: 'bogus' }, { label: '<script>x</script>', icon: 'toner' }] }), 'iss2').issues;
+assert.equal(iss.length, 3); assert.equal(iss[1].icon, 'wrench');
+const card3 = ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'c3');
+r = await call('qr3', 'GET', new URL(card3.report_url).pathname);
+assert.ok(r.d.includes('נגמרו הסיכות') && !r.d.includes('<script>x') && r.d.includes('&lt;script&gt;'));
+qf = new FormData(); qf.set('issue', iss[0].id); qf.set('device_id', String(ricoh.id));
+ok(await call('qr3', 'POST', new URL(card3.report_url).pathname, qf), 'custom issue post');
+assert.ok(ok(await call('dealer', 'GET', '/api/calls'), 'cc').calls.some((x) => x.title === 'נגמרו הסיכות'));
+ok(await call('dealer', 'PUT', '/api/dealer/report-issues', { reset: true }), 'reset');
+ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-LAB', version: '1.0.0', devices: [] }, AH), 'dup');
+assert.equal(ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'c4').agents.find((x) => x.id === ag.id).dup_host, 'PC-LAB');
+db.exec("DELETE FROM login_attempts WHERE key LIKE 'q:%'");
+console.log('✔ dealer issue shortcuts (validated, escaped, used in calls) + duplicate install warning');
+
+// private printers excluded in the desktop app
+ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', version: '1.0.0', excluded: ['BRN12345'], devices: [] }, AH), 'excl');
+let dv = ok(await call('dealer', 'GET', '/api/devices'), 'dv').devices.find((x) => x.serial === 'BRN12345');
+assert.equal(dv.hidden, 1); assert.equal(dv.excluded, 1);
+ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', version: '1.0.0', devices: [{ ip: '192.168.1.60', serial: 'BRN12345', model: 'HL-L2350DW', counters: { total: 5100 }, supplies: [], alerts: [] }] }, AH), 'incl');
+dv = ok(await call('dealer', 'GET', '/api/devices'), 'dv2').devices.find((x) => x.serial === 'BRN12345');
+assert.equal(dv.hidden, 0); assert.equal(dv.total, 5100);
+console.log('✔ private printers: excluded → hidden; re-included → visible again');
+
 // isolation: second dealer cannot see first
 ok(await call('admin', 'POST', '/api/admin/dealers', { company: 'אחר', email: 'other@test.com' }), 'dealer2');
 const it = lastMailText().match(/reset\?t=([a-z0-9]+)/)[1];

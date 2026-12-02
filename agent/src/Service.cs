@@ -305,7 +305,11 @@ namespace MirotechMeter
         {
             var col = new SnmpCollector(cfg.Communities, profiles);
             var results = new List<DeviceData>();
-            var ips = state.KnownIps.Distinct().ToList();
+            var excluded = new HashSet<string>(cfg.Excluded ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            // private printers are not polled at all; we keep their last known details for the local list only
+            var privateDevs = state.Devices.Where(d => d.serial != null && excluded.Contains(d.serial)).ToList();
+            var skipIps = new HashSet<string>(privateDevs.Select(d => d.ip));
+            var ips = state.KnownIps.Distinct().Where(ip => !skipIps.Contains(ip)).ToList();
             var bag = new System.Collections.Concurrent.ConcurrentBag<DeviceData>();
             System.Threading.Tasks.Parallel.ForEach(ips, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 }, ip =>
             {
@@ -316,17 +320,21 @@ namespace MirotechMeter
             long now = Util.Now();
             // same printer seen on two IPs -> keep one
             results = results.GroupBy(d => d.serial).Select(g => g.First()).ToList();
-            foreach (var d in results) d.seen = now;
+            foreach (var d in results.Where(r => excluded.Contains(r.serial))) { d.excluded = true; privateDevs.Add(d); }
+            results = results.Where(r => !excluded.Contains(r.serial)).ToList();
+            privateDevs = privateDevs.GroupBy(d => d.serial).Select(g => g.Last()).ToList();
+            foreach (var d in privateDevs) d.excluded = true;
+            foreach (var d in results) { d.seen = now; d.excluded = false; }
             // known printers that did not answer this round (kept for 14 days)
-            var offline = state.Devices.Where(o => !results.Any(r => r.serial == o.serial) && now - o.seen < 14 * 86400).ToList();
+            var offline = state.Devices.Where(o => !o.excluded && !excluded.Contains(o.serial ?? "") && !results.Any(r => r.serial == o.serial) && now - o.seen < 14 * 86400).ToList();
             foreach (var o in offline) o.reachable = false;
-            state.Devices = results.Concat(offline).ToList();
+            state.Devices = results.Concat(offline).Concat(privateDevs).ToList();
             var ipsKeep = new HashSet<string>(state.Devices.Select(d => d.ip).Concat(cfg.ManualIps));
             state.KnownIps = state.KnownIps.Where(ipsKeep.Contains).ToList();
             foreach (var d in state.Devices) if (!state.KnownIps.Contains(d.ip)) state.KnownIps.Add(d.ip);
             results = results.Concat(offline.Select(o => new DeviceData { serial = o.serial, ip = o.ip, mac = o.mac, model = o.model, manufacturer = o.manufacturer, is_color = o.is_color, reachable = false })).ToList();
             state.LastScan = Util.Now();
-            var payload = new ReportPayload { ts = Util.Now(), hostname = Environment.MachineName, version = Util.Version, mode = state.Mode, devices = results };
+            var payload = new ReportPayload { ts = Util.Now(), hostname = Environment.MachineName, version = Util.Version, mode = state.Mode, devices = results, excluded = excluded.ToList() };
             Util.WriteAtomic(Paths.LastPayload, JsonConvert.SerializeObject(payload));
             Log.Write($"poll: {results.Count(r => r.reachable)} ok, {results.Count(r => !r.reachable)} not answering");
             return payload;

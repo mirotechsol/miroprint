@@ -239,3 +239,7 @@ ALTER TABLE dealers ADD COLUMN qr_email INTEGER NOT NULL DEFAULT 1;
 CREATE INDEX IF NOT EXISTS ix_customers_report ON customers(report_token);
 ALTER TABLE agents ADD COLUMN conn_issue TEXT;
 ALTER TABLE agents ADD COLUMN conn_issue_at INTEGER;
+ALTER TABLE dealers ADD COLUMN report_issues TEXT;
+ALTER TABLE agents ADD COLUMN dup_host TEXT;
+ALTER TABLE agents ADD COLUMN dup_at INTEGER;
+ALTER TABLE devices ADD COLUMN excluded INTEGER NOT NULL DEFAULT 0;

@@ -35,6 +35,8 @@ namespace MirotechMeter
         public List<string> Communities = new List<string> { "public" };
         public int PollMinutes = 15;
         public List<string> AltServers = new List<string>();
+        /// <summary>Serial numbers the customer marked as private – not read and not sent.</summary>
+        public List<string> Excluded = new List<string>();
 
         [JsonIgnore] public bool Offline => Token.StartsWith("O");
         [JsonIgnore] public bool Valid => Token.Length == 25 && (Token[0] == 'C' || Token[0] == 'O');
@@ -107,12 +109,14 @@ namespace MirotechMeter
         public List<string> errors = new List<string>();
         public int? printer_status;
         public long seen;
+        public bool excluded;
         [JsonIgnore] public string SysObjectId;
     }
     public class ReportPayload
     {
         public long ts; public string hostname; public string version; public string mode;
         public List<DeviceData> devices = new List<DeviceData>();
+        public List<string> excluded = new List<string>();
     }
 
     public static class Util

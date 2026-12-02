@@ -202,7 +202,8 @@ namespace MirotechMeter
         readonly HeaderPanel header = new HeaderPanel();
         readonly ListView list = new ListView();
         readonly DetailPanel detail = new DetailPanel();
-        readonly RoundButton bRefresh, bScan, bEmail, bExport, bAdd, bSettings, bQr, bDiag;
+        readonly RoundButton bRefresh, bScan, bEmail;
+        readonly IconButton iExport, iQr, iAdd, iDiag;
         readonly Timer timer = new Timer { Interval = 1500 };
         readonly Timer spin = new Timer { Interval = 40 };
         string pending = ""; long pendingAt;
@@ -228,24 +229,18 @@ namespace MirotechMeter
             bRefresh = RoundButton.Make("רענן מדפסות", RoundButton.Kind.Primary);
             bScan = RoundButton.Make("סריקת רשת מלאה", RoundButton.Kind.Secondary);
             bEmail = RoundButton.Make("שלח דוח למשכיר", RoundButton.Kind.Accent);
-            bExport = RoundButton.Make("ייצא קובץ דוח", RoundButton.Kind.Secondary);
-            bQr = RoundButton.Make("QR לקריאת שירות", RoundButton.Kind.Secondary);
-            bAdd = RoundButton.Make("הוסף מדפסת לפי IP", RoundButton.Kind.Secondary);
-            bDiag = RoundButton.Make("בדיקת חיבור", RoundButton.Kind.Secondary);
-            bSettings = RoundButton.Make("הגדרות", RoundButton.Kind.Secondary);
             bRefresh.Click += (s, e) => Start("upload");
             bScan.Click += (s, e) => Start("scan");
             spin.Tick += (s, e) => { header.Angle = (header.Angle + 12) % 360; header.Invalidate(); bRefresh.Angle = bScan.Angle = header.Angle; if (bRefresh.Spinning) bRefresh.Invalidate(); if (bScan.Spinning) bScan.Invalidate(); };
             bEmail.Click += SendEmail;
-            bExport.Click += ExportFile;
-            bQr.Click += (s, e) => QrForm.ShowFor(this);
-            bAdd.Click += AddIp;
-            bDiag.Click += (s, e) => DiagForm.ShowDiag(this);
-            bSettings.Click += (s, e) => new SettingsForm().ShowDialog(this);
-            bar.Controls.AddRange(new Control[] { bRefresh, bScan, bEmail, bExport, bQr, bAdd, bDiag, bSettings });
-            var about = new LinkLabel { Text = "אודות · גרסה " + Util.Version, AutoSize = true, LinkColor = Color.Gray, ActiveLinkColor = Ui.Navy, Margin = new Padding(18, 12, 0, 0) };
-            about.LinkClicked += (s, e) => AboutForm.ShowAbout(this);
-            bar.Controls.Add(about);
+            bar.Controls.AddRange(new Control[] { bRefresh, bScan, bEmail });
+            var tip = new ToolTip { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 6000 };
+            iExport = header.AddIcon(IconButton.Glyph.Export, "ייצא קובץ דוח (אופליין)", tip, (s, e) => ExportFile(s, e));
+            iQr = header.AddIcon(IconButton.Glyph.Qr, "QR לפתיחת קריאת שירות", tip, (s, e) => QrForm.ShowFor(this));
+            iAdd = header.AddIcon(IconButton.Glyph.Add, "הוסף מדפסת לפי IP", tip, AddIp);
+            iDiag = header.AddIcon(IconButton.Glyph.Diag, "בדיקת חיבור לענן", tip, (s, e) => DiagForm.ShowDiag(this));
+            header.AddIcon(IconButton.Glyph.Settings, "הגדרות", tip, (s, e) => new SettingsForm().ShowDialog(this));
+            header.AddIcon(IconButton.Glyph.About, "אודות · גרסה " + Util.Version, tip, (s, e) => AboutForm.ShowAbout(this));
 
             // body: printer list (right) + details (left)
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(14, 14, 14, 10), BackColor = Ui.Bg };
@@ -319,8 +314,7 @@ namespace MirotechMeter
             header.Line2 = $"סריקה אחרונה: {Ui.Ago(st.LastScan)}" + (cfg.Offline ? "" : $"   ·   עדכון ענן: {Ui.Ago(st.LastCloudContact)}" + (st.Queued > 0 ? $"   ·   ממתינים לשליחה: {st.Queued}" : ""));
             header.Invalidate();
             bEmail.Visible = !cfg.Offline;
-            bQr.Visible = QrForm.Available();
-            bDiag.Visible = !cfg.Offline;
+            if (iQr.Hidden == QrForm.Available() || iDiag.Hidden != cfg.Offline) { iQr.Hidden = !QrForm.Available(); iDiag.Hidden = cfg.Offline; header.PerformLayout(); }
 
             var json = JsonConvert.SerializeObject(st.Devices) + string.Join(",", cfg.Excluded ?? new List<string>());
             if (json == lastJson) return;
@@ -448,6 +442,27 @@ namespace MirotechMeter
         static readonly Font Small = new Font("Segoe UI", 9.5f);
         static readonly Font Pill = new Font("Segoe UI Semibold", 10f);
         public HeaderPanel() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Ui.Navy; }
+        readonly List<IconButton> icons = new List<IconButton>();
+        int iconsRight = 0;
+
+        public IconButton AddIcon(IconButton.Glyph glyph, string tipText, ToolTip tip, EventHandler click)
+        {
+            var b = new IconButton { G = glyph, Size = new Size(38, 38) };
+            b.AccessibleName = tipText;
+            tip.SetToolTip(b, tipText);
+            b.Click += click;
+            icons.Add(b); Controls.Add(b);
+            PerformLayout();
+            return b;
+        }
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int x = 18;
+            foreach (var b in icons) { b.Visible = !b.Hidden; if (b.Hidden) continue; b.Location = new Point(x, 62); x += 44; }
+            iconsRight = x;
+            Invalidate();
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -465,14 +480,15 @@ namespace MirotechMeter
             var rtl = new StringFormat(StringFormatFlags.DirectionRightToLeft);
             using (var soft = new SolidBrush(Color.FromArgb(200, 214, 235)))
             {
-                g.DrawString(Line1, Small, soft, new RectangleF(16, 70, W - 32, 18), rtl);
-                g.DrawString(Line2, Small, soft, new RectangleF(16, 86, W - 32, 18), rtl);
+                float lx = iconsRight + 12;
+                g.DrawString(Line1, Small, soft, new RectangleF(lx, 68, W - 16 - lx, 18), rtl);
+                g.DrawString(Line2, Small, soft, new RectangleF(lx, 85, W - 16 - lx, 18), rtl);
             }
             // status pill at the left (spinner while scanning)
             var txt = Busy != "" ? Busy : StatusText + (Error != "" ? " · " + Error : "");
             if (txt.Length > 70) txt = txt.Substring(0, 70) + "…";
             var ts = g.MeasureString(txt, Pill);
-            var pill = new Rectangle(18, 24, (int)ts.Width + 46, 34);
+            var pill = new Rectangle(18, 16, (int)ts.Width + 46, 34);
             var c = Ui.ColorOf(Light);
             using (var p = Ui.Round(pill, 17))
             using (var b = new SolidBrush(Color.FromArgb(40, 255, 255, 255)))
@@ -539,6 +555,81 @@ namespace MirotechMeter
             }
             TextRenderer.DrawText(g, Text, Font, tr, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft);
             if (Focused && ShowFocusCues) using (var p = Ui.Round(Rectangle.Inflate(r, -3, -3), 8)) using (var pen = new Pen(Color.FromArgb(120, Ui.Amber), 2)) g.DrawPath(pen, p);
+        }
+    }
+
+    /// <summary>Round header icon button with a drawn glyph and a tooltip.</summary>
+    public class IconButton : Control
+    {
+        public enum Glyph { Export, Qr, Add, Diag, Settings, About }
+        public Glyph G;
+        public bool Hidden;
+        bool hover, down;
+        public IconButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.Transparent; Cursor = Cursors.Hand; TabStop = true;
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) OnClick(EventArgs.Empty); base.OnKeyDown(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(1, 1, Width - 3, Height - 3);
+            using (var b = new SolidBrush(down ? Color.FromArgb(70, 255, 255, 255) : hover ? Ui.Amber : Color.FromArgb(32, 255, 255, 255)))
+                g.FillEllipse(b, r);
+            using (var pen = new Pen(Focused ? Ui.Amber : Color.FromArgb(70, 255, 255, 255), Focused ? 2f : 1f)) g.DrawEllipse(pen, r);
+            var ink = hover ? Ui.Navy : Color.White;
+            float cx = Width / 2f, cy = Height / 2f;
+            using (var pen = new Pen(ink, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            using (var br = new SolidBrush(ink))
+            {
+                switch (G)
+                {
+                    case Glyph.Export: // tray + arrow down
+                        g.DrawLine(pen, cx, cy - 8, cx, cy + 3);
+                        g.DrawLines(pen, new[] { new PointF(cx - 4, cy - 1), new PointF(cx, cy + 3), new PointF(cx + 4, cy - 1) });
+                        g.DrawLines(pen, new[] { new PointF(cx - 8, cy + 2), new PointF(cx - 8, cy + 8), new PointF(cx + 8, cy + 8), new PointF(cx + 8, cy + 2) });
+                        break;
+                    case Glyph.Qr:
+                        foreach (var (x, y) in new[] { (-8f, -8f), (2f, -8f), (-8f, 2f) })
+                        { g.DrawRectangle(pen, cx + x, cy + y, 6, 6); g.FillRectangle(br, cx + x + 2, cy + y + 2, 2.4f, 2.4f); }
+                        g.FillRectangle(br, cx + 2, cy + 2, 2.5f, 2.5f); g.FillRectangle(br, cx + 5.5f, cy + 5.5f, 2.5f, 2.5f);
+                        g.FillRectangle(br, cx + 5.5f, cy + 2, 2.5f, 2.5f); g.FillRectangle(br, cx + 2, cy + 5.5f, 2.5f, 2.5f);
+                        break;
+                    case Glyph.Add: // printer + plus
+                        g.DrawRectangle(pen, cx - 6, cy - 9, 9, 4);
+                        g.DrawRectangle(pen, cx - 9, cy - 5, 15, 8);
+                        g.DrawRectangle(pen, cx - 6, cy + 1, 9, 5);
+                        g.FillEllipse(br, cx + 3, cy + 1, 9, 9);
+                        using (var p2 = new Pen(hover ? Ui.Amber : Ui.Navy, 1.6f)) { g.DrawLine(p2, cx + 7.5f, cy + 3, cx + 7.5f, cy + 8); g.DrawLine(p2, cx + 5, cy + 5.5f, cx + 10, cy + 5.5f); }
+                        break;
+                    case Glyph.Diag: // pulse line
+                        g.DrawLines(pen, new[] { new PointF(cx - 9, cy), new PointF(cx - 4, cy), new PointF(cx - 2, cy - 6), new PointF(cx + 1, cy + 7), new PointF(cx + 4, cy - 2), new PointF(cx + 5.5f, cy), new PointF(cx + 9, cy) });
+                        break;
+                    case Glyph.Settings: // gear
+                        for (int i = 0; i < 8; i++)
+                        {
+                            double a = i * Math.PI / 4;
+                            g.DrawLine(pen, cx + (float)Math.Cos(a) * 6.5f, cy + (float)Math.Sin(a) * 6.5f, cx + (float)Math.Cos(a) * 9f, cy + (float)Math.Sin(a) * 9f);
+                        }
+                        g.DrawEllipse(pen, cx - 6.5f, cy - 6.5f, 13, 13);
+                        g.DrawEllipse(pen, cx - 2.5f, cy - 2.5f, 5, 5);
+                        break;
+                    case Glyph.About: // i
+                        g.FillEllipse(br, cx - 1.4f, cy - 8, 2.8f, 2.8f);
+                        g.DrawLine(pen, cx, cy - 2, cx, cy + 7);
+                        g.DrawLine(pen, cx - 2.5f, cy - 2, cx, cy - 2);
+                        g.DrawLine(pen, cx - 3, cy + 7, cx + 3, cy + 7);
+                        break;
+                }
+            }
         }
     }
 

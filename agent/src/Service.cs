@@ -111,13 +111,16 @@ namespace MirotechMeter
             if (cmds.Contains("scan")) { nextDiscovery = 0; nextPoll = 0; }
             if (now >= nextDiscovery)
             {
-                Discover();
+                SetBusy("discover");
+                try { Discover(); } catch { state.Busy = ""; throw; }
                 nextDiscovery = now + 6 * 3600;
                 nextPoll = 0;
             }
             if (now >= nextPoll || cmds.Contains("upload"))
             {
-                var payload = PollAll();
+                if (state.Busy == "") SetBusy("poll");
+                ReportPayload payload;
+                try { payload = PollAll(); } finally { state.Busy = ""; state.Save(); }
                 nextPoll = now + Math.Max(5, cfg.PollMinutes) * 60;
                 if (!cfg.Offline && !state.Revoked) { Cloud.Enqueue(payload); FlushQueue(); }
                 // if a known printer stopped answering, look for it again sooner (DHCP may have moved it)
@@ -140,6 +143,12 @@ namespace MirotechMeter
             }
             state.Queued = cfg.Offline ? 0 : Cloud.QueueCount();
             SaveIfChanged();
+        }
+
+        void SetBusy(string what)
+        {
+            state.Busy = what; state.BusySince = Util.Now();
+            try { state.Save(); } catch { }
         }
 
         string lastSaved = "";

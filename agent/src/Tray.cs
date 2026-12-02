@@ -120,6 +120,17 @@ namespace MirotechMeter
         }
         public static readonly Font Big = new Font("Segoe UI Semibold", 13f);
 
+        /// <summary>Rotating arc spinner (track + 100° arc).</summary>
+        public static void Spinner(Graphics g, Rectangle r, int angle, Color arc, Color track)
+        {
+            var sm = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
+            float w = Math.Max(2f, r.Width / 7f);
+            var rr = new RectangleF(r.X + w / 2, r.Y + w / 2, r.Width - w, r.Height - w);
+            using (var t = new Pen(track, w)) g.DrawEllipse(t, rr);
+            using (var a = new Pen(arc, w) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(a, rr, angle, 100);
+            g.SmoothingMode = sm;
+        }
+
         [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
         public static void Destroy(Icon i) { try { DestroyIcon(i.Handle); } catch { } }
 
@@ -191,8 +202,10 @@ namespace MirotechMeter
         readonly HeaderPanel header = new HeaderPanel();
         readonly ListView list = new ListView();
         readonly DetailPanel detail = new DetailPanel();
-        readonly RoundButton bScan, bEmail, bExport, bAdd, bSettings, bQr, bDiag;
-        readonly Timer timer = new Timer { Interval = 3000 };
+        readonly RoundButton bRefresh, bScan, bEmail, bExport, bAdd, bSettings, bQr, bDiag;
+        readonly Timer timer = new Timer { Interval = 1500 };
+        readonly Timer spin = new Timer { Interval = 40 };
+        string pending = ""; long pendingAt;
         Timer emailWait;
         string lastJson = "";
         bool loading;
@@ -212,27 +225,24 @@ namespace MirotechMeter
 
             // bottom action bar
             var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 66, Padding = new Padding(16, 13, 16, 10), BackColor = Color.White, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-            bScan = RoundButton.Make("סרוק מדפסות עכשיו", RoundButton.Kind.Primary);
+            bRefresh = RoundButton.Make("רענן מדפסות", RoundButton.Kind.Primary);
+            bScan = RoundButton.Make("סריקת רשת מלאה", RoundButton.Kind.Secondary);
             bEmail = RoundButton.Make("שלח דוח למשכיר", RoundButton.Kind.Accent);
             bExport = RoundButton.Make("ייצא קובץ דוח", RoundButton.Kind.Secondary);
             bQr = RoundButton.Make("QR לקריאת שירות", RoundButton.Kind.Secondary);
             bAdd = RoundButton.Make("הוסף מדפסת לפי IP", RoundButton.Kind.Secondary);
             bDiag = RoundButton.Make("בדיקת חיבור", RoundButton.Kind.Secondary);
             bSettings = RoundButton.Make("הגדרות", RoundButton.Kind.Secondary);
-            bScan.Click += (s, e) =>
-            {
-                Ui.SendCommand("scan"); bScan.Enabled = false; bScan.Text = "סורק…";
-                var t = new Timer { Interval = 15000 };
-                t.Tick += (o, a) => { t.Stop(); t.Dispose(); bScan.Enabled = true; bScan.Text = "סרוק מדפסות עכשיו"; };
-                t.Start();
-            };
+            bRefresh.Click += (s, e) => Start("upload");
+            bScan.Click += (s, e) => Start("scan");
+            spin.Tick += (s, e) => { header.Angle = (header.Angle + 12) % 360; header.Invalidate(); bRefresh.Angle = bScan.Angle = header.Angle; if (bRefresh.Spinning) bRefresh.Invalidate(); if (bScan.Spinning) bScan.Invalidate(); };
             bEmail.Click += SendEmail;
             bExport.Click += ExportFile;
             bQr.Click += (s, e) => QrForm.ShowFor(this);
             bAdd.Click += AddIp;
             bDiag.Click += (s, e) => DiagForm.ShowDiag(this);
             bSettings.Click += (s, e) => new SettingsForm().ShowDialog(this);
-            bar.Controls.AddRange(new Control[] { bScan, bEmail, bExport, bQr, bAdd, bDiag, bSettings });
+            bar.Controls.AddRange(new Control[] { bRefresh, bScan, bEmail, bExport, bQr, bAdd, bDiag, bSettings });
             var about = new LinkLabel { Text = "אודות · גרסה " + Util.Version, AutoSize = true, LinkColor = Color.Gray, ActiveLinkColor = Ui.Navy, Margin = new Padding(18, 12, 0, 0) };
             about.LinkClicked += (s, e) => AboutForm.ShowAbout(this);
             bar.Controls.Add(about);
@@ -268,9 +278,38 @@ namespace MirotechMeter
             FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
         }
 
+        void Start(string cmd)
+        {
+            Ui.SendCommand(cmd);
+            pending = cmd == "scan" ? "discover" : "poll"; pendingAt = Util.Now();
+            ApplyBusy(pending);
+        }
+
+        void ApplyBusy(string busy)
+        {
+            bool on = busy != "";
+            header.Busy = busy == "discover" ? "סורק את כל הרשת…" : busy == "poll" ? "קורא נתונים מהמדפסות…" : "";
+            bRefresh.Spinning = busy == "poll"; bScan.Spinning = busy == "discover";
+            bRefresh.Text = busy == "poll" ? "מרענן…" : "רענן מדפסות";
+            bScan.Text = busy == "discover" ? "סורק רשת…" : "סריקת רשת מלאה";
+            bRefresh.Enabled = bScan.Enabled = !on;
+            if (on && !spin.Enabled) spin.Start();
+            if (!on && spin.Enabled) { spin.Stop(); header.Invalidate(); }
+        }
+
         void Reload()
         {
             var st = Ui.Status(out var light, out var text);
+            // engine reports what it is doing; a just-clicked command counts as busy until the engine picks it up (max 30s)
+            var busy = st.Busy ?? "";
+            if (busy != "" && Util.Now() - st.BusySince > 900) busy = "";       // stale flag (service stopped mid-scan)
+            if (busy == "" && pending != "")
+            {
+                if (st.LastScan >= pendingAt || Util.Now() - pendingAt > 30) pending = "";
+                else busy = pending;
+            }
+            else if (busy != "") pending = "";
+            ApplyBusy(busy);
             var cfg = AgentConfig.Load();
             header.Light = light;
             header.StatusText = text;
@@ -403,7 +442,8 @@ namespace MirotechMeter
     public class HeaderPanel : Panel
     {
         public Light Light = Light.Gray;
-        public string StatusText = "", Error = "", Line1 = "", Line2 = "";
+        public string StatusText = "", Error = "", Line1 = "", Line2 = "", Busy = "";
+        public int Angle;
         static readonly Font Word = new Font("Segoe UI", 19f, FontStyle.Bold);
         static readonly Font Small = new Font("Segoe UI", 9.5f);
         static readonly Font Pill = new Font("Segoe UI Semibold", 10f);
@@ -428,8 +468,8 @@ namespace MirotechMeter
                 g.DrawString(Line1, Small, soft, new RectangleF(16, 70, W - 32, 18), rtl);
                 g.DrawString(Line2, Small, soft, new RectangleF(16, 86, W - 32, 18), rtl);
             }
-            // status pill at the left
-            var txt = StatusText + (Error != "" ? " · " + Error : "");
+            // status pill at the left (spinner while scanning)
+            var txt = Busy != "" ? Busy : StatusText + (Error != "" ? " · " + Error : "");
             if (txt.Length > 70) txt = txt.Substring(0, 70) + "…";
             var ts = g.MeasureString(txt, Pill);
             var pill = new Rectangle(18, 24, (int)ts.Width + 46, 34);
@@ -437,8 +477,12 @@ namespace MirotechMeter
             using (var p = Ui.Round(pill, 17))
             using (var b = new SolidBrush(Color.FromArgb(40, 255, 255, 255)))
             using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255))) { g.FillPath(b, p); g.DrawPath(pen, p); }
-            using (var glow = new SolidBrush(Color.FromArgb(70, c))) g.FillEllipse(glow, pill.Right - 31, pill.Y + 8, 18, 18);
-            using (var dot = new SolidBrush(c)) g.FillEllipse(dot, pill.Right - 27, pill.Y + 12, 10, 10);
+            if (Busy != "") Ui.Spinner(g, new Rectangle(pill.Right - 31, pill.Y + 8, 18, 18), Angle, Ui.Amber, Color.FromArgb(60, 255, 255, 255));
+            else
+            {
+                using (var glow = new SolidBrush(Color.FromArgb(70, c))) g.FillEllipse(glow, pill.Right - 31, pill.Y + 8, 18, 18);
+                using (var dot = new SolidBrush(c)) g.FillEllipse(dot, pill.Right - 27, pill.Y + 12, 10, 10);
+            }
             using (var white = new SolidBrush(Color.White)) g.DrawString(txt, Pill, white, new RectangleF(pill.X + 10, pill.Y + 7, pill.Width - 42, 22), rtl);
         }
     }
@@ -448,11 +492,12 @@ namespace MirotechMeter
     {
         public enum Kind { Primary, Accent, Secondary }
         public Kind Style;
+        public bool Spinning; public int Angle;
         bool hover, down;
         public static RoundButton Make(string text, Kind k)
         {
             var b = new RoundButton { Text = text, Style = k, Height = 40, AutoSize = false, Margin = new Padding(0, 0, 8, 0), Cursor = Cursors.Hand };
-            using (var g = b.CreateGraphics()) b.Width = (int)g.MeasureString(text, b.Font).Width + 34;
+            using (var g = b.CreateGraphics()) b.Width = (int)g.MeasureString(text, b.Font).Width + 56;
             return b;
         }
         public RoundButton()
@@ -478,14 +523,21 @@ namespace MirotechMeter
                 case Kind.Accent: fill = Ui.Amber; fore = Ui.Navy; border = Ui.Amber; break;
                 default: fill = Color.White; fore = Ui.Navy; border = Color.FromArgb(203, 213, 228); break;
             }
-            if (!Enabled) { fill = Color.FromArgb(226, 231, 238); fore = Color.FromArgb(140, 150, 165); border = fill; }
+            if (!Enabled && Spinning) { fore = Style == Kind.Secondary ? Ui.Navy : fore; }
+            else if (!Enabled) { fill = Color.FromArgb(226, 231, 238); fore = Color.FromArgb(140, 150, 165); border = fill; }
             else if (down) fill = ControlPaint.Dark(fill, 0.08f);
             else if (hover) fill = Style == Kind.Secondary ? Color.FromArgb(238, 243, 251) : ControlPaint.Light(fill, 0.15f);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (var p = Ui.Round(r, 10))
             using (var b = new SolidBrush(fill))
             using (var pen = new Pen(hover && Style == Kind.Secondary && Enabled ? Ui.Navy : border)) { g.FillPath(b, p); g.DrawPath(pen, p); }
-            TextRenderer.DrawText(g, Text, Font, r, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft);
+            var tr = r;
+            if (Spinning)
+            {
+                Ui.Spinner(g, new Rectangle(r.Right - 30, r.Y + (r.Height - 16) / 2, 16, 16), Angle, Style == Kind.Primary ? Ui.Amber : Ui.Navy, Color.FromArgb(50, fore));
+                tr = new Rectangle(r.X, r.Y, r.Width - 22, r.Height);
+            }
+            TextRenderer.DrawText(g, Text, Font, tr, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.RightToLeft);
             if (Focused && ShowFocusCues) using (var p = Ui.Round(Rectangle.Inflate(r, -3, -3), 8)) using (var pen = new Pen(Color.FromArgb(120, Ui.Amber), 2)) g.DrawPath(pen, p);
         }
     }

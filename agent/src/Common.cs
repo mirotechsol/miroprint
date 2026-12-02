@@ -63,6 +63,8 @@ namespace MirotechMeter
         public string DealerEmail = "";
         public string ReportUrl = "";
         public string Error = "";
+        public string Busy = "";   // "discover" | "poll" | "" – shown as a spinner in the window
+        public long BusySince;
         public int Queued;
         public bool Revoked;
         public List<DeviceData> Devices = new List<DeviceData>();

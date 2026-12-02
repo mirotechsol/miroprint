@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -63,3 +65,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: installer/Output/MirotechMeter_Setup.exe
+          overwrite_files: true

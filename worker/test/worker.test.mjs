@@ -709,6 +709,10 @@ async function reportPage(req, env, ctx, token, origin, sub) {
     const issue = issues.find((x) => x.id === String(f.get('issue') || '')) || { label: 'אחר' };
     const name = String(f.get('name') || '').trim().slice(0, 60), phone = String(f.get('phone') || '').trim().slice(0, 20);
     const details = String(f.get('details') || '').trim().slice(0, 600);
+    const digits = phone.replace(/\D/g, '');
+    if (name.length < 2 || digits.length < 9 || digits.length > 13)
+      return html(reportShell('חסרים פרטים', `<div class="card"><div class="ok"><h2>חסרים שם וטלפון לחזרה</h2><p class="mut">כדי שנוכל לחזור אליכם, יש למלא שם ומספר טלפון תקין.</p>
+        <a class="sec" style="display:inline-block;margin-top:10px;padding:10px 18px;border-radius:10px;text-decoration:none" href="/r/${token}">חזרה לטופס</a></div></div>`, head('דיווח על תקלה')), 400);
     let dev = num(f.get('device_id'));
     const d = dev ? await first(env, 'SELECT id, model, label, location FROM devices WHERE id=? AND customer_id=? AND hidden=0', dev, c.id) : null;
     if (!d) dev = null;
@@ -754,8 +758,8 @@ async function reportPage(req, env, ctx, token, origin, sub) {
       ${issues.map((x, i) => `<label class="tile"><input type="radio" name="issue" value="${esc(x.id)}" ${i === 0 ? 'checked' : ''}>${ico(x.icon, 30)}<span>${esc(x.label)}</span></label>`).join('')}</div></div>
     <div class="card"><div class="step"><b>${++n}</b>פרטים (לא חובה)</div>
       <textarea name="details" maxlength="600" placeholder="מה בדיוק קרה? איפה נתקע?" aria-label="פרטים"></textarea>
-      <div class="two"><div><label class="f" for="nm">שם</label><input class="t" id="nm" name="name" maxlength="60" autocomplete="name"></div>
-      <div><label class="f" for="ph">טלפון לחזרה</label><input class="t" id="ph" name="phone" type="tel" maxlength="20" dir="ltr" autocomplete="tel"></div></div></div>
+      <div class="two"><div><label class="f" for="nm">שם <span style="color:#dc2626">*</span></label><input class="t" id="nm" name="name" maxlength="60" minlength="2" autocomplete="name" required></div>
+      <div><label class="f" for="ph">טלפון לחזרה <span style="color:#dc2626">*</span></label><input class="t" id="ph" name="phone" type="tel" maxlength="20" dir="ltr" autocomplete="tel" required pattern="[0-9+\-\s]{9,20}" title="מספר טלפון, למשל 050-1234567"></div></div></div>
     <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     <button>שליחת קריאה</button></form>${phoneLine}`, head('דיווח על תקלה', `${c.name}`)));
 }

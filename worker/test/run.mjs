@@ -291,6 +291,12 @@ await Promise.all(pending.splice(0));
 const qh = ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'qh').calls.find((x) => x.id === qc.id);
 assert.equal(qh.status, 'cancelled'); assert.ok(qh.actions.includes('התקלה הסתדרה'));
 note = ok(await call('dealer', 'GET', '/api/notifications/latest'), 'qn2').note; assert.ok(note.title.includes('ביטל'));
+// name + phone are mandatory
+{ const nBefore = ok(await call('dealer', 'GET', '/api/calls?status=all'), 'np0').calls.length;
+  const bad = new FormData(); bad.set('issue', 'jam'); bad.set('name', 'א'); bad.set('phone', '123');
+  r = await call('qr3', 'POST', rpath, bad); assert.equal(r.s, 400); assert.ok(r.d.includes('חסרים שם וטלפון'));
+  assert.equal(ok(await call('dealer', 'GET', '/api/calls?status=all'), 'np1').calls.length, nBefore);
+  r = await call('qr3', 'GET', rpath); assert.ok(r.d.includes('name="phone"') && /name="phone"[^>]*required/.test(r.d)); }
 // honeypot: no call created
 const n0 = ok(await call('dealer', 'GET', '/api/calls?status=all'), 'all0').calls.length;
 qf = new FormData(); qf.set('issue', 'other'); qf.set('website', 'http://spam'); await call('bot', 'POST', rpath, qf);
@@ -325,7 +331,7 @@ assert.equal(iss.length, 3); assert.equal(iss[1].icon, 'wrench');
 const card3 = ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'c3');
 r = await call('qr3', 'GET', new URL(card3.report_url).pathname);
 assert.ok(r.d.includes('נגמרו הסיכות') && !r.d.includes('<script>x') && r.d.includes('&lt;script&gt;'));
-qf = new FormData(); qf.set('issue', iss[0].id); qf.set('device_id', String(ricoh.id));
+qf = new FormData(); qf.set('issue', iss[0].id); qf.set('device_id', String(ricoh.id)); qf.set('name', 'דנה'); qf.set('phone', '050-7654321');
 ok(await call('qr3', 'POST', new URL(card3.report_url).pathname, qf), 'custom issue post');
 assert.ok(ok(await call('dealer', 'GET', '/api/calls'), 'cc').calls.some((x) => x.title === 'נגמרו הסיכות'));
 ok(await call('dealer', 'PUT', '/api/dealer/report-issues', { reset: true }), 'reset');

@@ -2,6 +2,7 @@ name: build-agent
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -37,7 +38,8 @@ jobs:
         shell: pwsh
         run: |
           $server = '${{ vars.SERVER_URL }}'
-          if (-not $server) { throw 'Set repository variable SERVER_URL (Settings > Secrets and variables > Actions > Variables)' }
+          if (-not $server) { $server = 'https://printers.mirotechsol.workers.dev' }
+          Write-Host "Server URL: $server"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DServerUrl=$server" "/DAppVer=${{ env.APP_VER }}" installer\setup.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

@@ -290,7 +290,7 @@ namespace MirotechMeter
             using (var dlg = new SaveFileDialog
             {
                 Filter = "דוח מונים (*.mrt)|*.mrt", FileName = $"דוח מונים {Environment.MachineName} {DateTime.Now:yyyy-MM-dd}.mrt",
-                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), RightToLeft = RightToLeft.Yes,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;

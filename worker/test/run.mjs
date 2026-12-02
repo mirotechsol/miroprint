@@ -277,8 +277,9 @@ await Promise.all(pending.splice(0));
 const qcalls = ok(await call('dealer', 'GET', '/api/calls'), 'qc').calls;
 assert.equal(qcalls.length, callsBefore + 1);
 const qc = qcalls.find((x) => x.source === 'qr');
+assert.equal(qc.assigned_to, techU.id);   // single technician → auto-assigned
 assert.equal(qc.title, 'תקיעת נייר'); assert.equal(qc.reporter_phone, '0521234567'); assert.equal(qc.device_id, ricoh.id);
-assert.equal(mails.length, mb + 1); assert.ok(lastMailText().includes('קריאה חדשה מהלקוח') || lastMailText().includes('תקיעת נייר'));
+assert.equal(mails.length, mb + 2); assert.ok(lastMailText().includes('תקיעת נייר'));   // dealer + auto-assigned technician
 note = ok(await call('dealer', 'GET', '/api/notifications/latest'), 'qn').note; assert.ok(note.title.includes('קריאה חדשה מהלקוח'));
 r = await call('qr', 'GET', rpath); assert.ok(r.d.includes('קריאות פתוחות ששלחתם'));
 const ctok = r.d.match(/name="ct" value="([a-z0-9]{24})"/)[1];

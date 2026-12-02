@@ -337,6 +337,15 @@ function mailLayout(title, inner) {
 }
 const btn = (href, text) =>
   `<p style="margin:24px 0"><a href="${esc(href)}" style="background:#13294B;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold">${esc(text)}</a></p>`;
+// A dealer with a single person who can take calls: one active technician, or (no technicians) the dealer himself → auto-assign.
+async function soleAssignee(env, dealerId) {
+  const techs = await all(env, `SELECT id FROM users WHERE dealer_id=? AND role='tech' AND active=1 LIMIT 2`, dealerId);
+  if (techs.length === 1) return techs[0].id;
+  if (techs.length > 1) return null;
+  const owners = await all(env, `SELECT id FROM users WHERE dealer_id=? AND role='dealer' AND active=1 LIMIT 2`, dealerId);
+  return owners.length === 1 ? owners[0].id : null;
+}
+
 async function sendMail(env, msg) {
   const cfg = await getSettings(env);
   await smtpSend(cfg, msg);
@@ -706,11 +715,13 @@ async function reportPage(req, env, ctx, token, origin, sub) {
     const ct = rnd(24);
     const devName = d ? (d.label || d.model) + (d.location ? ` (${d.location})` : '') : '';
     const desc = [details, name || phone ? `דיווח: ${name}${phone ? ' · ' + phone : ''}` : ''].filter(Boolean).join('\n');
+    const auto = await soleAssignee(env, c.dealer_id);
     const r = await run(env,
-      `INSERT INTO service_calls(dealer_id,customer_id,device_id,title,description,priority,status,created_at,source,reporter,reporter_phone,cancel_token)
-       VALUES(?,?,?,?,?,'normal','open',?,'qr',?,?,?)`, c.dealer_id, c.id, dev, issue.label, desc, now(), name, phone, ct);
+      `INSERT INTO service_calls(dealer_id,customer_id,device_id,title,description,priority,status,created_at,source,reporter,reporter_phone,cancel_token,assigned_to)
+       VALUES(?,?,?,?,?,'normal','open',?,'qr',?,?,?,?)`, c.dealer_id, c.id, dev, issue.label, desc, now(), name, phone, ct, auto);
     const id = r.meta.last_row_id;
     ctx.waitUntil((async () => {
+      if (auto) { const au = await first(env, 'SELECT role FROM users WHERE id=?', auto); if (au?.role === 'tech') await notifyAssignee(env, id, origin).catch(() => {}); }
       await pushDealer(env, c.dealer_id, { title: `קריאה חדשה מהלקוח – ${c.name}`, body: `${issue.label}${devName ? ' · ' + devName : ''}${name ? ' · ' + name : ''}`, url: '/#/calls' }).catch(() => {});
       if (dealer?.qr_email) {
         const owner = await first(env, `SELECT email FROM users WHERE dealer_id=? AND role='dealer' AND active=1 ORDER BY id LIMIT 1`, c.dealer_id);
@@ -1654,6 +1665,7 @@ async function handle(req, env, ctx) {
     let deviceId = num(b.device_id);
     if (deviceId) { const d = await first(env, 'SELECT id FROM devices WHERE id=? AND customer_id=?', deviceId, c.id); if (!d) deviceId = null; }
     let assignee = isTech ? user.id : num(b.assigned_to);
+    if (!assignee) assignee = await soleAssignee(env, c.dealer_id);
     if (assignee) {
       const u = await first(env, 'SELECT id FROM users WHERE id=? AND dealer_id=? AND active=1', assignee, c.dealer_id);
       if (!u) return err('הטכנאי לא נמצא');

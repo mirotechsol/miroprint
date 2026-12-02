@@ -1,0 +1,47 @@
+{
+  "version": "builtin",
+  "profiles": [
+    {
+      "name": "HP (LaserJet/Color LaserJet)",
+      "match_vendor": "\\bhp\\b|hewlett",
+      "match_model": "",
+      "oids": {
+        "verified": false,
+        "counters": {
+          "bw": "1.3.6.1.4.1.11.2.3.9.4.2.1.4.1.2.6.0",
+          "color": "1.3.6.1.4.1.11.2.3.9.4.2.1.4.1.2.7.0"
+        }
+      }
+    },
+    {
+      "name": "Ricoh (טבלת מונים)",
+      "match_vendor": "ricoh|savin|lanier|nashuatec",
+      "match_model": "",
+      "oids": {
+        "verified": false,
+        "table": {
+          "name_col": "1.3.6.1.4.1.367.3.2.1.2.19.5.1.5",
+          "value_col": "1.3.6.1.4.1.367.3.2.1.2.19.5.1.9",
+          "rules": {
+            "total": {
+              "match": "machine total|^total$",
+              "mode": "first"
+            },
+            "bw": {
+              "match": "(copy|print).*(b&w|black ?& ?white|bk)",
+              "mode": "sum"
+            },
+            "color": {
+              "match": "(copy|print).*(full ?colou?r|two-?colou?r|single ?colou?r)",
+              "mode": "sum"
+            },
+            "large": {
+              "match": "a3|dlt|large",
+              "mode": "sum"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

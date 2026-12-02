@@ -1,0 +1,63 @@
+name: build-agent
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+      SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.0.0' }
+          "APP_VER=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build agent (.NET Framework 4.8)
+        run: dotnet build agent/MirotechMeter.csproj -c Release -p:Version=${{ env.APP_VER }}
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $server = '${{ vars.SERVER_URL }}'
+          if (-not $server) { throw 'Set repository variable SERVER_URL (Settings > Secrets and variables > Actions > Variables)' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DServerUrl=$server" "/DAppVer=${{ env.APP_VER }}" installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Optional code signing (removes the SmartScreen warning). Add secrets SIGN_PFX_BASE64 and SIGN_PFX_PASSWORD.
+      - name: Sign installer
+        if: ${{ env.SIGN_PFX_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
+          & $signtool.FullName sign /f cert.pfx /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 installer\Output\MirotechMeter_Setup.exe
+          Remove-Item cert.pfx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MirotechMeter_Setup
+          path: installer/Output/MirotechMeter_Setup.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer/Output/MirotechMeter_Setup.exe

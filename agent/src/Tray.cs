@@ -7,6 +7,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using SaveFileDialog = System.Windows.Forms.SaveFileDialog;
 using Newtonsoft.Json;
 
 namespace MirotechMeter

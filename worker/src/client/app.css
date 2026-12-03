@@ -120,7 +120,8 @@ td .btns{flex-wrap:nowrap}
 /* auth */
 .auth{max-width:420px;margin:7vh auto;padding:0 16px}
 .auth .card{padding:28px;border-radius:16px;box-shadow:0 10px 30px rgba(19,41,75,.06)}
-.auth h1{font-size:22px;font-weight:800;margin:0 0 4px}
+.auth h1{font-size:22px;font-weight:800;margin:0 0 4px;text-align:center}
+.auth h1+p{text-align:center}
 .auth .logo{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:22px}
 .auth .logo small{display:block;font-size:12px;color:var(--mut);margin-top:4px;text-align:left}
 .links{display:flex;justify-content:space-between;margin-top:14px;font-size:14px}

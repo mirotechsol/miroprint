@@ -383,6 +383,12 @@ await W.scheduled({}, env, ctx); await Promise.all(pending.splice(0));
 al = ok(await call('dealer', 'GET', '/api/alerts'), 'alerts3').alerts;
 assert.ok(al.some((x) => x.code === 'agent_offline'));
 ok(await call('agent', 'POST', '/api/agent/heartbeat', {}, AH), 'hb');
+// auto-update: newest version (from the GitHub release, cached) is handed to cloud agents
+for (const [k, v] of [['installer_url', 'https://github.com/o/r/releases/latest/download/OmniPrint_Setup.exe'], ['latest_version', '9.9.9'], ['latest_checked', String(Math.floor(Date.now() / 1000))]])
+  await env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(k, v).run();
+{ const u = ok(await call('agent', 'POST', '/api/agent/heartbeat', {}, AH), 'hb upd');
+  assert.equal(u.latest_version, '9.9.9'); assert.ok(u.update_url.endsWith('/api/agent/installer')); }
+console.log('✔ agent auto-update: latest version + installer url in heartbeat');
 al = ok(await call('dealer', 'GET', '/api/alerts'), 'alerts4').alerts;
 assert.ok(!al.some((x) => x.code === 'agent_offline'));
 console.log('✔ cron: agent offline alert → resolved on heartbeat');

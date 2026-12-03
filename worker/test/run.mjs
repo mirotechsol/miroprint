@@ -272,11 +272,20 @@ assert.ok(r.r.headers.get('content-security-policy'));
 const callsBefore = ok(await call('dealer', 'GET', '/api/calls'), 'cb').calls.length;
 const mb = mails.length;
 let qf = new FormData(); qf.set('issue', 'jam'); qf.set('device_id', String(ricoh.id)); qf.set('name', 'שרה'); qf.set('phone', '0521234567'); qf.set('details', 'נתקע במגש 2'); qf.set('website', '');
+const JPG = new Uint8Array(200); JPG.set([0xff, 0xd8, 0xff, 0xe0]);
+const FAKE = new Uint8Array(200); FAKE.set([0x4d, 0x5a]);   // an .exe renamed to .jpg
+qf.append('photo', new Blob([JPG], { type: 'image/jpeg' }), 'err.jpg'); qf.append('photo', new Blob([FAKE], { type: 'image/jpeg' }), 'evil.jpg');
+assert.ok(r.d.includes('enctype="multipart/form-data"') && r.d.includes('name="photo"') && r.d.includes('/r.js'));
 r = await call('qr', 'POST', rpath, qf); assert.equal(r.s, 200); assert.ok(r.d.includes('הקריאה נשלחה'));
 await Promise.all(pending.splice(0));
 const qcalls = ok(await call('dealer', 'GET', '/api/calls'), 'qc').calls;
 assert.equal(qcalls.length, callsBefore + 1);
 const qc = qcalls.find((x) => x.source === 'qr');
+assert.equal(String(qc.photo_ids).split(',').length, 1);           // the fake image was rejected
+{ const ph = await call('dealer', 'GET', `/api/calls/${qc.id}/photos/${qc.photo_ids}`); assert.equal(ph.s, 200); assert.equal(ph.r.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await call('anon', 'GET', `/api/calls/${qc.id}/photos/${qc.photo_ids}`)).s, 401);
+  assert.equal((await call('anon', 'GET', '/r.js')).s, 200); }
+console.log('✔ service-call photo: stored (content-checked), shown to the dealer only');
 assert.equal(qc.assigned_to, techU.id);   // single technician → auto-assigned
 assert.equal(qc.title, 'תקיעת נייר'); assert.equal(qc.reporter_phone, '0521234567'); assert.equal(qc.device_id, ricoh.id);
 assert.equal(mails.length, mb + 2); assert.ok(lastMailText().includes('תקיעת נייר'));   // dealer + auto-assigned technician
@@ -394,7 +403,10 @@ console.log('✔ trial expiry locks panel (agent data still accepted) → Grow p
 
 // cron: agent offline
 db.exec('UPDATE agents SET last_seen = last_seen - 3*3600');
+await env.DB.prepare('UPDATE call_photos SET created_at=?').bind(Math.floor(Date.now() / 1000) - 91 * 86400).run();
 await W.scheduled({}, env, ctx); await Promise.all(pending.splice(0));
+assert.equal((await env.DB.prepare('SELECT COUNT(*) n FROM call_photos').first()).n, 0);
+console.log('✔ cron: old call photos deleted');
 al = ok(await call('dealer', 'GET', '/api/alerts'), 'alerts3').alerts;
 assert.ok(al.some((x) => x.code === 'agent_offline'));
 ok(await call('agent', 'POST', '/api/agent/heartbeat', {}, AH), 'hb');

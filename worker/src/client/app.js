@@ -773,7 +773,7 @@ function callCard(c, withCustomer = true) {
   const isTech = ME.user.role === 'tech';
   const mine = c.assigned_to === ME.user.id;
   const dev = c.device_label || c.model;
-  return `<div class="card" style="margin-bottom:10px;border-inline-start:4px solid ${c.priority === 'urgent' ? 'var(--bad)' : 'var(--pri)'}">
+  return `<div class="card callc" style="margin-bottom:10px;border-inline-start:4px solid ${c.priority === 'urgent' ? 'var(--bad)' : 'var(--pri)'}">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
       <b style="font-size:16px">${esc(c.title)}</b>${c.priority === 'urgent' ? '<span class="tag critical">דחוף</span>' : ''}${c.source === 'qr' ? '<span class="tag blue">נפתחה ע״י הלקוח (QR)</span>' : ''}<span class="tag ${stCls}">${stText}</span>
       <span class="sp" style="flex:1"></span><span class="small muted">#${c.id} · נפתחה ${ago(c.created_at)}</span></div>
@@ -781,6 +781,7 @@ function callCard(c, withCustomer = true) {
       ${withCustomer ? `${I('customers', 14)} <a href="#/customers/${c.customer_id}"><b>${esc(c.customer)}</b></a>${c.address ? ' · ' + I('pin', 14) + ' ' + esc(c.address) : ''}${c.customer_phone ? ` · ${I('phone', 14)} <a href="tel:${esc(c.customer_phone)}">${esc(c.customer_phone)}</a>` : ''}${c.contact ? ' · ' + esc(c.contact) : ''}<br>` : ''}
       ${dev ? `${I('devices', 14)} ${c.device_id ? `<a href="#/devices/${c.device_id}">${esc(dev)}</a>` : esc(dev)} ${c.ip ? '· ' + esc(c.ip) : ''}<br>` : ''}
       ${c.description ? `<span style="white-space:pre-line">${I('note', 14)} ${esc(c.description)}</span><br>` : ''}
+      ${c.photo_ids ? `<span class="cphotos">${String(c.photo_ids).split(',').map((pid) => `<a href="/api/calls/${c.id}/photos/${+pid}" target="_blank" rel="noopener" title="פתיחת התמונה"><img src="/api/calls/${c.id}/photos/${+pid}" alt="תמונה מהלקוח" loading="lazy"></a>`).join('')}</span><br>` : ''}
       ${c.reporter_phone ? `${I('phone', 14)} מדווח: <a href="tel:${esc(c.reporter_phone)}">${esc(c.reporter_phone)}</a><br>` : ''}
       ${I('user', 14)} ${c.tech_name ? esc(c.tech_name) : '<span class="muted">לא שויך</span>'}${c.accepted_at ? ` · התקבלה ${ago(c.accepted_at)}` : ''}</div>
     <div class="btns">

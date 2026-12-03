@@ -150,3 +150,6 @@ td .btns{flex-wrap:nowrap}
 .drop{border:2px dashed #C9D3E3;border-radius:14px;padding:30px;text-align:center;color:var(--mut);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:8px}
 .drop.over{border-color:var(--pri);background:#f0f6ff}
 @media print{.side,.mobbar,.top .btns,.noprint{display:none!important}.shell{display:block}.card{border:0}}
+
+.main .card.callc{padding-inline-start:14px}
+.cphotos{display:inline-flex;gap:8px;flex-wrap:wrap;margin:6px 0}.cphotos img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}

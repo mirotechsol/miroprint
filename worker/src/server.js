@@ -658,6 +658,30 @@ async function ensureReportToken(env, c) {
   await run(env, 'UPDATE customers SET report_token=? WHERE id=? AND report_token IS NULL', t, c.id);
   return (await first(env, 'SELECT report_token FROM customers WHERE id=?', c.id)).report_token;
 }
+// ---------- call photos ----------
+// The report page shrinks photos in the browser (max 1600px, JPEG ~70%) → ~150–300KB each.
+// Server keeps at most 3 per call, max 1.5MB each, and the cron deletes them 30 days after the call is closed (90 days max).
+const MAX_PHOTOS = 3, MAX_PHOTO_BYTES = 1_500_000, PHOTO_KEEP_DAYS = 30, PHOTO_MAX_DAYS = 90;
+function imageType(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+async function savePhotos(env, callId, dealerId, files) {
+  let n = 0;
+  for (const f of files || []) {
+    if (n >= MAX_PHOTOS) break;
+    if (!f || typeof f === 'string' || !f.size || f.size > MAX_PHOTO_BYTES) continue;
+    const b = new Uint8Array(await f.arrayBuffer());
+    const type = imageType(b);
+    if (!type) continue;                       // only real JPEG/PNG/WEBP (checked by content, not by name)
+    await run(env, 'INSERT INTO call_photos(call_id,dealer_id,mime,size,data,created_at) VALUES(?,?,?,?,?,?)', callId, dealerId, type, b.length, b, now());
+    n++;
+  }
+  return n;
+}
+
 function reportShell(title, inner, head = '') {
   return `<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#13294B"><title>${esc(title)}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap"><style>
@@ -682,6 +706,11 @@ button.sec{background:#fff;color:#B91C1C;border:1.5px solid #F3C3C3;font-size:16
 .ok{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:8px 0 4px}.ok .ck{width:64px;height:64px;border-radius:50%;background:#DCFCE7;color:#15803D;display:flex;align-items:center;justify-content:center}
 .ok h2{margin:6px 0 0;font-size:22px}.mut{color:#5B6B82;font-size:14px;text-align:center}.mut a{color:#13294B;font-weight:700}
 .hp{position:absolute;top:0;right:0;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none;border:0;padding:0}
+.phpick{display:flex;align-items:center;justify-content:center;gap:10px;border:2px dashed #C9D3E3;border-radius:14px;padding:16px;cursor:pointer;color:#13294B;font-weight:700;background:#F8FAFD}
+.phpick input{position:absolute;opacity:0;width:1px;height:1px}
+.phpick:focus-within{outline:3px solid #F7801A55}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.thumbs img{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid #E3E8F1}
+.phnote{font-size:12px;color:#5B6B82;margin-top:6px}
 .call{display:flex;align-items:center;gap:10px;border-top:1px solid #EEF2F7;padding-top:12px;margin-top:12px}.call div{flex:1}.call form{flex-shrink:0}.call button{width:auto;padding:9px 12px;font-size:14px;margin:0}
 .tag{display:inline-block;background:#FEF3C7;color:#92400E;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700}
 </style></head><body>${head}<div class="wrap">${inner}</div></body></html>`;
@@ -742,13 +771,14 @@ async function reportPage(req, env, ctx, token, origin, sub) {
       `INSERT INTO service_calls(dealer_id,customer_id,device_id,title,description,priority,status,created_at,source,reporter,reporter_phone,cancel_token,assigned_to)
        VALUES(?,?,?,?,?,'normal','open',?,'qr',?,?,?,?)`, c.dealer_id, c.id, dev, issue.label, desc, now(), name, phone, ct, auto);
     const id = r.meta.last_row_id;
+    const nPhotos = await savePhotos(env, id, c.dealer_id, f.getAll('photo'));
     ctx.waitUntil((async () => {
       if (auto) { const au = await first(env, 'SELECT role FROM users WHERE id=?', auto); if (au?.role === 'tech') await notifyAssignee(env, id, origin).catch(() => {}); }
-      await pushDealer(env, c.dealer_id, { title: `קריאה חדשה מהלקוח – ${c.name}`, body: `${issue.label}${devName ? ' · ' + devName : ''}${name ? ' · ' + name : ''}`, url: '/#/calls' }).catch(() => {});
+      await pushDealer(env, c.dealer_id, { title: `קריאה חדשה מהלקוח – ${c.name}`, body: `${issue.label}${devName ? ' · ' + devName : ''}${name ? ' · ' + name : ''}${nPhotos ? ' · 📷' : ''}`, url: '/#/calls' }).catch(() => {});
       if (dealer?.qr_email) {
         const owner = await first(env, `SELECT email FROM users WHERE dealer_id=? AND role='dealer' AND active=1 ORDER BY id LIMIT 1`, c.dealer_id);
         if (owner) await sendMail(env, { to: owner.email, subject: `קריאה חדשה מהלקוח – ${c.name}`, html: mailLayout('קריאת שירות מהלקוח',
-          `<b>לקוח:</b> ${esc(c.name)}<br><b>תקלה:</b> ${esc(issue.label)}${devName ? '<br><b>מכשיר:</b> ' + esc(devName) : ''}${details ? '<br><b>פרטים:</b> ' + esc(details) : ''}${name ? '<br><b>מדווח:</b> ' + esc(name) : ''}${phone ? ' · ' + esc(phone) : ''}${btn(origin + '/#/calls', 'לצפייה ושיוך טכנאי')}`) }).catch(() => {});
+          `<b>לקוח:</b> ${esc(c.name)}<br><b>תקלה:</b> ${esc(issue.label)}${devName ? '<br><b>מכשיר:</b> ' + esc(devName) : ''}${details ? '<br><b>פרטים:</b> ' + esc(details) : ''}${name ? '<br><b>מדווח:</b> ' + esc(name) : ''}${phone ? ' · ' + esc(phone) : ''}${nPhotos ? `<br><b>מצורפות ${nPhotos} תמונות</b> – לצפייה בפאנל` : ''}${btn(origin + '/#/calls', 'לצפייה ושיוך טכנאי')}`) }).catch(() => {});
       }
     })());
     return new Response(reportShell('הקריאה נשלחה', `<div class="card"><div class="ok"><div class="ck">${CHECK_SVG}</div><h2>הקריאה נשלחה</h2>
@@ -771,15 +801,19 @@ async function reportPage(req, env, ctx, token, origin, sub) {
       ${devices.map((x, i) => `<label class="tile"><input type="radio" name="device_id" value="${x.id}" ${i === 0 ? 'checked' : ''}>${ico('noprint', 26).replace(ISSUE_ICONS.noprint, 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z')}<span><b>${esc(x.label || x.model || 'מכונה')}</b>${x.location ? `<small>${esc(x.location)}</small>` : ''}</span></label>`).join('')}
       <label class="tile"><input type="radio" name="device_id" value="">${ico('other', 26)}<span>לא בטוח/ה</span></label></div></div>`
     : devices.length === 1 ? `<input type="hidden" name="device_id" value="${devices[0].id}">` : '';
-  return html(reportShell('דיווח על תקלה', `${mineHtml}<form method="post" action="/r/${token}">${machines}
+  return html(reportShell('דיווח על תקלה', `${mineHtml}<form method="post" action="/r/${token}" enctype="multipart/form-data" id="rf">${machines}
     <div class="card"><div class="step"><b>${++n}</b>מה קרה?</div><div class="grid">
       ${issues.map((x, i) => `<label class="tile"><input type="radio" name="issue" value="${esc(x.id)}" ${i === 0 ? 'checked' : ''}>${ico(x.icon, 30)}<span>${esc(x.label)}</span></label>`).join('')}</div></div>
     <div class="card"><div class="step"><b>${++n}</b>פרטים (לא חובה)</div>
       <textarea name="details" maxlength="600" placeholder="מה בדיוק קרה? איפה נתקע?" aria-label="פרטים"></textarea>
       <div class="two"><div><label class="f" for="nm">שם <span style="color:#dc2626">*</span></label><input class="t" id="nm" name="name" maxlength="60" minlength="2" autocomplete="name" required></div>
       <div><label class="f" for="ph">טלפון לחזרה <span style="color:#dc2626">*</span></label><input class="t" id="ph" name="phone" type="tel" maxlength="20" dir="ltr" autocomplete="tel" required pattern="[0-9+\-\s]{9,20}" title="מספר טלפון, למשל 050-1234567"></div></div></div>
+    <div class="card"><div class="step"><b>${++n}</b>תמונה (לא חובה)</div>
+      <label class="phpick">${ico('other', 22).replace(ISSUE_ICONS.other, 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z')}<span id="phl">צילום / צירוף תמונה של התקלה</span>
+        <input type="file" name="photo" id="photo" accept="image/*" multiple></label>
+      <div class="thumbs" id="thumbs"></div><div class="phnote">עד ${MAX_PHOTOS} תמונות. למשל: הודעת השגיאה במסך המכונה.</div></div>
     <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-    <button>שליחת קריאה</button></form>${phoneLine}`, head('דיווח על תקלה', `${c.name}`)));
+    <button id="sendb">שליחת קריאה</button></form>${phoneLine}<script src="/r.js"></script>`, head('דיווח על תקלה', `${c.name}`)));
 }
 
 // ---------- offline report files ----------
@@ -1047,6 +1081,8 @@ async function cron(env) {
   await run(env, 'DELETE FROM login_attempts WHERE first_ts < ? AND (locked_until IS NULL OR locked_until < ?)', t - DAY, t);
   await run(env, 'DELETE FROM audit_log WHERE ts < ?', t - 365 * DAY);
   await run(env, 'DELETE FROM notifications WHERE created_at < ?', t - 30 * DAY);
+  // call photos: 30 days after the call is closed/cancelled, 90 days at most
+  await run(env, `DELETE FROM call_photos WHERE created_at < ? OR call_id IN (SELECT id FROM service_calls WHERE status IN ('done','cancelled') AND COALESCE(closed_at, created_at) < ?)`, t - PHOTO_MAX_DAYS * DAY, t - PHOTO_KEEP_DAYS * DAY);
   // agents silent for 2h+
   const silent = await all(env,
     `SELECT a.*, c.name AS customer FROM agents a JOIN customers c ON c.id=a.customer_id
@@ -1480,7 +1516,7 @@ async function handle(req, env, ctx) {
       const reads = await all(env,
         `SELECT m.*, d.model, d.serial, d.label FROM meter_reads m JOIN devices d ON d.id=m.device_id WHERE m.customer_id=? ORDER BY m.ts DESC, m.id DESC LIMIT 200`, c.id);
       const calls = await all(env,
-        `SELECT s.*, d.model, d.label AS device_label, d.serial, a.name AS tech_name, b.name AS creator_name, x.name AS closer_name
+        `SELECT s.*, d.model, d.label AS device_label, d.serial, a.name AS tech_name, b.name AS creator_name, x.name AS closer_name, (SELECT group_concat(p.id) FROM call_photos p WHERE p.call_id=s.id) AS photo_ids
          FROM service_calls s LEFT JOIN devices d ON d.id=s.device_id LEFT JOIN users a ON a.id=s.assigned_to
          LEFT JOIN users b ON b.id=s.created_by LEFT JOIN users x ON x.id=s.closed_by
          WHERE s.customer_id=? ORDER BY CASE WHEN s.status IN ('open','accepted') THEN 0 ELSE 1 END, s.created_at DESC LIMIT 300`, c.id);
@@ -1670,7 +1706,8 @@ async function handle(req, env, ctx) {
     const stWhere = status === 'active' ? "s.status IN ('open','accepted')" : status === 'done' ? "s.status IN ('done','cancelled')" : '1=1';
     const mine = isTech ? ' AND s.assigned_to = ?' : '';
     const rows = await all(env,
-      `SELECT s.*, c.name AS customer, c.address, c.phone AS customer_phone, c.contact, d.model, d.label AS device_label, d.ip, d.serial, a.name AS tech_name
+      `SELECT s.*, c.name AS customer, c.address, c.phone AS customer_phone, c.contact, d.model, d.label AS device_label, d.ip, d.serial, a.name AS tech_name,
+       (SELECT group_concat(p.id) FROM call_photos p WHERE p.call_id=s.id) AS photo_ids
        FROM service_calls s JOIN customers c ON c.id=s.customer_id LEFT JOIN devices d ON d.id=s.device_id LEFT JOIN users a ON a.id=s.assigned_to
        WHERE ${sc.w.replace('dealer_id', 's.dealer_id')} AND ${stWhere}${mine}
        ORDER BY CASE s.priority WHEN 'urgent' THEN 0 ELSE 1 END, s.created_at DESC LIMIT 300`, ...sc.p, ...(isTech ? [user.id] : []));
@@ -1701,6 +1738,14 @@ async function handle(req, env, ctx) {
     const id = r.meta.last_row_id;
     if (assignee && assignee !== user.id) ctx.waitUntil(notifyAssignee(env, id, origin));
     return J({ id });
+  }
+  if ((m = path.match(/^\/api\/calls\/(\d+)\/photos\/(\d+)$/)) && M === 'GET') {
+    const call = await first(env, 'SELECT id, dealer_id, assigned_to FROM service_calls WHERE id=?', +m[1]);
+    if (!call || (!isSuper && call.dealer_id !== user.dealer_id)) return err('לא נמצא', 404);
+    if (isTech && call.assigned_to !== user.id) return err('הקריאה משויכת לטכנאי אחר', 403);
+    const ph = await first(env, 'SELECT mime, data FROM call_photos WHERE id=? AND call_id=?', +m[2], call.id);
+    if (!ph) return err('התמונה נמחקה', 404);
+    return new Response(ph.data instanceof ArrayBuffer ? ph.data : new Uint8Array(ph.data), { headers: { 'content-type': ph.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" } });
   }
   if ((m = path.match(/^\/api\/calls\/(\d+)(?:\/(accept|close|cancel))?$/))) {
     const call = await first(env, 'SELECT * FROM service_calls WHERE id=?', +m[1]);

@@ -1977,13 +1977,15 @@ async function latestRelease(env) {
   const fresh = num(s.latest_checked) && now() - num(s.latest_checked) < 1800;
   if (m && !fresh) {
     try {
-      const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/releases/latest`, { headers: { 'user-agent': 'OmniPrint', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(4000) });
+      // private repository: set a read-only GITHUB_TOKEN secret (fine-grained, Contents: read) in the Worker
+      const gh = { 'user-agent': 'OmniPrint', accept: 'application/vnd.github+json', ...(env.GITHUB_TOKEN ? { authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}) };
+      const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/releases/latest`, { headers: gh, signal: AbortSignal.timeout(4000) });
       if (r.ok) {
         const j = await r.json();
         const asset = (j.assets || []).find((a) => /_Setup\.exe$/i.test(a.name));
         const ver = String(j.tag_name || '').replace(/^v/i, '');
         if (/^\d+\.\d+\.\d+$/.test(ver)) await setSetting(env, 'latest_version', ver);
-        if (asset) await setSetting(env, 'latest_installer', asset.browser_download_url);
+        if (asset) { await setSetting(env, 'latest_installer', asset.browser_download_url); await setSetting(env, 'latest_asset_api', asset.url); }
       }
     } catch {}
     await setSetting(env, 'latest_checked', String(now()));
@@ -1999,7 +2001,14 @@ async function installerResponse(env, fname) {
   }
   const { url } = await latestRelease(env);
   if (!url) return null;
-  const r = await fetch(url, { redirect: 'follow' });
+  const api = (await getSettings(env)).latest_asset_api;
+  let r;
+  if (env.GITHUB_TOKEN && api) {
+    // GitHub answers with a redirect to a signed download URL; follow it without the token
+    const g = await fetch(api, { redirect: 'manual', headers: { 'user-agent': 'OmniPrint', accept: 'application/octet-stream', authorization: `Bearer ${env.GITHUB_TOKEN}` } });
+    const loc = g.headers.get('location');
+    r = loc ? await fetch(loc, { redirect: 'follow' }) : g;
+  } else r = await fetch(url, { redirect: 'follow' });
   if (!r.ok) return null;
   return new Response(r.body, { headers: { ...headers, ...(r.headers.get('content-length') ? { 'content-length': r.headers.get('content-length') } : {}) } });
 }

@@ -348,6 +348,21 @@ ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', ver
 dv = ok(await call('dealer', 'GET', '/api/devices'), 'dv2').devices.find((x) => x.serial === 'BRN12345');
 assert.equal(dv.hidden, 0); assert.equal(dv.total, 5100);
 console.log('✔ private printers: excluded → hidden; re-included → visible again');
+// drums / developer / waste box from the supplies table → alerts; snmpwalk on request
+ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', version: '1.0.0', devices: [{ ip: '192.168.1.60', serial: 'BRN12345', model: 'HL-L2350DW', counters: { total: 5200 }, alerts: [],
+  supplies: [{ name: 'Drum Unit', type: 9, color: 'black', pct: 6 }, { name: 'Developer Cyan', type: 10, color: 'cyan', pct: 0 }, { name: 'Waste Toner Box', type: 4, color: 'unknown', pct: 4 }, { name: 'Fuser', type: 15, pct: 80 }] }] }, AH), 'parts');
+{ const pa = ok(await call('dealer', 'GET', '/api/alerts'), 'pa').alerts.filter((x) => x.serial === 'BRN12345' || x.device_id === dv.id);
+  const codes = pa.map((x) => x.code);
+  assert.ok(codes.includes('part_low:9:black'), codes.join()); assert.ok(codes.includes('part_end:10:cyan')); assert.ok(codes.includes('waste_near'));
+  assert.ok(!codes.some((c) => c.startsWith('part_low:15')));
+  assert.ok(pa.find((x) => x.code === 'part_low:9:black').message.includes('תוף שחור קרוב לסוף חיים (6%)'));
+  assert.equal((await call('tech', 'POST', `/api/devices/${dv.id}/walk`)).s, 403);
+  ok(await call('dealer', 'POST', `/api/devices/${dv.id}/walk`), 'walk req');
+  const rr = ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', version: '1.0.0', devices: [{ ip: '192.168.1.60', serial: 'BRN12345', model: 'HL-L2350DW', counters: { total: 5200 }, supplies: [], alerts: [] }] }, AH), 'walk resp');
+  assert.ok(rr.walk.includes('!BRN12345'));
+  ok(await call('agent', 'POST', '/api/agent/walk', { serial: 'BRN12345', model: 'HL-L2350DW', data: '1.3.6.1.2.1.43 = x' }, AH), 'walk up');
+  assert.equal(ok(await call('dealer', 'GET', '/api/devices/' + dv.id), 'dvw').device.walk_req, 0); }
+console.log('✔ drums/developer/waste alerts from supplies; snmpwalk on request (dealer only)');
 
 // isolation: second dealer cannot see first
 ok(await call('admin', 'POST', '/api/admin/dealers', { company: 'אחר', email: 'other@test.com' }), 'dealer2');

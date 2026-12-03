@@ -403,6 +403,10 @@ function colorKey(s) {
   return 'unknown';
 }
 const TONER_TYPES = [3, 5, 6, 21];
+// Printer-MIB prtMarkerSuppliesType → Hebrew. Parts are "consumed" (level = life left);
+// waste toner is a receptacle (level = free space left, RFC 3805).
+const PART_HE = { 9: 'תוף', 10: 'דבלופר', 11: 'שמן Fuser', 15: 'יחידת קיבוע (Fuser)', 16: 'חוט קורונה', 17: 'פתילת שמן', 18: 'יחידת ניקוי', 19: 'רפידת ניקוי Fuser', 20: 'יחידת העברה', 22: 'יחידת שמן Fuser' };
+const PART_LOW = 10; // % life left that raises a "near end of life" alert
 const GROUP_HE = { 6: 'מכסה', 8: 'מגש הזנה', 9: 'מגש יציאה', 10: 'יחידת ההדפסה', 11: 'חומרים מתכלים', 13: 'נתיב הנייר', 30: 'יחידת גימור', 31: 'יחידת גימור' };
 
 function deriveAlerts(d, threshold) {
@@ -420,6 +424,19 @@ function deriveAlerts(d, threshold) {
     if (pct === 0) { add(`toner_empty:${c}`, 'critical', `טונר ${COLOR_HE[c]} נגמר`.replace('  ', ' ')); tonerEmpty.add(c); }
     else if (pct !== null && pct !== undefined && pct <= threshold)
       add(`toner_low:${c}`, 'warning', `טונר ${COLOR_HE[c]} נמוך (${pct}%)`.replace('  ', ' '));
+  }
+  for (const s of d.supplies || []) {
+    const pct = s.pct;
+    if (pct === null || pct === undefined) continue;
+    const c = colorKey(s.color || s.name);
+    const cn = c !== 'unknown' ? ' ' + COLOR_HE[c] : '';
+    if (+s.type === 4) {
+      if (pct === 0) add('waste_full', 'critical', 'מיכל טונר פסולת מלא');
+      else if (pct <= PART_LOW) add('waste_near', 'warning', `מיכל טונר פסולת כמעט מלא (נותר ${pct}% מקום)`);
+    } else if (PART_HE[+s.type]) {
+      if (pct === 0) add(`part_end:${s.type}:${c}`, 'critical', `${PART_HE[+s.type]}${cn} בסוף חיים – להחלפה`);
+      else if (pct <= PART_LOW) add(`part_low:${s.type}:${c}`, 'warning', `${PART_HE[+s.type]}${cn} קרוב לסוף חיים (${pct}%)`);
+    }
   }
   for (const a of d.alerts || []) {
     const code = +a.code;
@@ -546,7 +563,8 @@ async function processReport(env, agent, payload, source = 'agent') {
     const fresh = await syncAlerts(env, dev, deriveAlerts(d, threshold), agent.id);
     for (const a of fresh) newAlerts.push({ ...a, device: d.model || serial, ip: d.ip });
 
-    if (source === 'agent' && d.reachable !== false && isColor && (!d.profile || d.profile === 'generic')) {
+    if (source === 'agent' && d.reachable !== false && dev && dev.walk_req) walk.push('!' + serial);   // requested from the panel
+    else if (source === 'agent' && d.reachable !== false && isColor && (!d.profile || d.profile === 'generic')) {
       const w = await first(env, 'SELECT id FROM snmp_walks WHERE manufacturer IS ? AND model IS ? LIMIT 1', d.manufacturer || null, d.model || null);
       if (!w) walk.push(serial);
     }
@@ -1546,6 +1564,13 @@ async function handle(req, env, ctx) {
       ...sc.p, ...(cid ? [cid] : []));
     return J({ devices: rows });
   }
+  if ((m = path.match(/^\/api\/devices\/(\d+)\/walk$/)) && M === 'POST') {
+    if (user.role === 'tech') return err('אין הרשאה', 403);
+    const d = await ownDevice(env, user, +m[1]);
+    if (!d) return err('לא נמצא', 404);
+    await run(env, 'UPDATE devices SET walk_req=1 WHERE id=?', d.id);
+    return J({ ok: true });
+  }
   if ((m = path.match(/^\/api\/devices\/(\d+)$/))) {
     const d = await ownDevice(env, user, +m[1]);
     if (!d) return err('לא נמצא', 404);
@@ -2006,6 +2031,7 @@ async function agentApi(req, env, ctx, path, url) {
     const dev = await first(env, 'SELECT id FROM devices WHERE customer_id=? AND serial=?', agent.customer_id, cleanSerial(b));
     await run(env, 'INSERT INTO snmp_walks(dealer_id,device_id,manufacturer,model,data,created_at) VALUES(?,?,?,?,?,?)',
       agent.dealer_id, dev?.id, b.manufacturer || null, b.model || null, String(b.data || '').slice(0, 900000), now());
+    if (dev) await run(env, 'UPDATE devices SET walk_req=0 WHERE id=?', dev.id);
     return J({ ok: true });
   }
   if (M === 'POST' && path === '/api/agent/email-report') {

@@ -19,7 +19,7 @@ const ago = (t) => {
 };
 const COLOR_HE = { black: 'שחור', cyan: 'ציאן', magenta: 'מג׳נטה', yellow: 'צהוב', unknown: 'טונר' };
 const TONER = [3, 5, 6, 21];
-const SUP_HE = { 3: 'טונר', 4: 'טונר פסולת', 5: 'דיו', 6: 'מחסנית דיו', 9: 'תוף (OPC)', 10: 'Developer', 15: 'יחידת Fuser', 18: 'יחידת ניקוי', 20: 'יחידת העברה', 21: 'מחסנית טונר' };
+const SUP_HE = { 3: 'טונר', 4: 'מיכל טונר פסולת', 5: 'דיו', 6: 'מחסנית דיו', 9: 'תוף', 10: 'דבלופר', 11: 'שמן Fuser', 15: 'יחידת קיבוע (Fuser)', 16: 'חוט קורונה', 17: 'פתילת שמן', 18: 'יחידת ניקוי', 19: 'רפידת ניקוי Fuser', 20: 'יחידת העברה', 21: 'מחסנית טונר', 22: 'יחידת שמן Fuser', 29: 'סיכות' };
 const SEV_HE = { critical: 'קריטי', warning: 'אזהרה', info: 'מידע' };
 const ROLE_HE = { super: 'מנהל ראשי', dealer: 'משכיר', tech: 'טכנאי' };
 const PLAN_HE = { trial: 'ניסיון', monthly: 'חודשי', yearly: 'שנתי', free: 'חינם', admin: 'מנהל' };
@@ -241,15 +241,22 @@ function tonerBars(suppliesJson, forecast = {}) {
   let s = [];
   try { s = JSON.parse(suppliesJson || '[]'); } catch {}
   if (!s.length) return '<div class="muted">אין נתוני חומרים מתכלים</div>';
-  return s.map((x) => {
-    const isT = TONER.includes(+x.type);
-    const name = isT ? `${SUP_HE[x.type] || 'טונר'} ${x.color !== 'unknown' ? COLOR_HE[x.color] : ''}` : (SUP_HE[x.type] || x.name);
+  const order = { black: 0, cyan: 1, magenta: 2, yellow: 3, unknown: 4 };
+  const pctTxt = (x, waste) => x.pct === null || x.pct === undefined ? (x.level === -3 ? 'יש מלאי' : 'לא ידוע') : waste ? `${x.pct}% מקום פנוי` : x.pct + '%';
+  const row = (x) => {
+    const isT = TONER.includes(+x.type), waste = +x.type === 4;
+    const cn = x.color && x.color !== 'unknown' ? ' ' + COLOR_HE[x.color] : '';
+    const name = isT ? `${SUP_HE[x.type] || 'טונר'}${cn}` : SUP_HE[x.type] ? SUP_HE[x.type] + cn : x.name;
     const p = x.pct;
     const fc = isT && forecast[x.color] !== undefined ? ` · ~${forecast[x.color]} ימים` : '';
-    const col = isT ? `var(--c-${x.color})` : p !== null && p <= 10 ? 'var(--bad)' : '#64748b';
+    const col = isT ? `var(--c-${x.color})` : p === null || p === undefined ? '#94a3b8' : p <= 10 ? 'var(--bad)' : p <= 25 ? 'var(--warn)' : '#3b6fb6';
     return `<div class="tbar"><div class="name" title="${esc(x.name)}">${esc(name)}</div><div class="bar"><i style="width:${p ?? 0}%;background:${col}"></i></div>
-      <div class="pct">${p === null || p === undefined ? (x.level === -3 ? 'יש מלאי' : 'לא ידוע') : p + '%'}${fc}</div></div>`;
-  }).join('');
+      <div class="pct">${pctTxt(x, waste)}${fc}</div></div>`;
+  };
+  const toners = s.filter((x) => TONER.includes(+x.type)).sort((a, b) => (order[a.color] ?? 4) - (order[b.color] ?? 4));
+  const parts = s.filter((x) => !TONER.includes(+x.type)).sort((a, b) => (+a.type - +b.type) || ((order[a.color] ?? 4) - (order[b.color] ?? 4)));
+  return (toners.length ? `<div class="sup-h">טונרים</div>${toners.map(row).join('')}` : '')
+    + (parts.length ? `<div class="sup-h">תופים, יחידות ומיכל פסולת</div>${parts.map(row).join('')}` : '');
 }
 function devStatus(d) {
   let st = {};
@@ -685,7 +692,9 @@ on(/^\/devices\/(\d+)$/, async (m, q, main) => {
         <tr><td class="muted">MAC</td><td><span class="code">${esc(d.mac || '—')}</span></td></tr><tr><td class="muted">מיקום</td><td>${esc(d.location || '—')}</td></tr>
         <tr><td class="muted">סוג</td><td>${d.is_color ? 'צבעוני' : 'שחור-לבן'}</td></tr><tr><td class="muted">פרופיל קריאה</td><td>${esc(d.profile || 'generic')}${d.is_color && (!d.profile || d.profile === 'generic') ? ' <span class="tag warning">פיצול צבע/ש"ל לא זמין עדיין</span>' : ''}</td></tr>
         <tr><td class="muted">נראה לראשונה</td><td>${dt(d.first_seen)}</td></tr><tr><td class="muted">עדכון אחרון</td><td>${dt(d.last_seen)} (${ago(d.last_seen)})</td></tr>
-        ${st.errors && st.errors.length ? `<tr><td class="muted">מצב מדווח</td><td>${st.errors.map(esc).join(', ')}</td></tr>` : ''}</table></div>
+        ${st.errors && st.errors.length ? `<tr><td class="muted">מצב מדווח</td><td>${st.errors.map(esc).join(', ')}</td></tr>` : ''}</table>
+        ${ME.user.role !== 'tech' ? `<div class="walkreq"><button class="btn sm sec" id="walk" ${d.walk_req ? 'disabled' : ''}>${d.walk_req ? 'סריקת SNMP ממתינה…' : 'בקש סריקת SNMP מלאה'}</button>
+          <span class="small muted">למכונה שלא מציגה תופים / מונים נכונים: התוכנה תסרוק אותה בפעם הבאה שהיא מתעדכנת (עד כרבע שעה), והסריקה תישלח לבניית פרופיל.</span></div>` : ''}</div>
     </div>
     <div class="card"><h2>מונה כולל לאורך זמן</h2>${lineChart(pts)}</div>
     <div class="card"><h2>קריאות מונה</h2>${readsTable(r.reads.map((x) => ({ ...x, model: d.model, label: d.label, serial: d.serial })), false)}</div>
@@ -693,6 +702,7 @@ on(/^\/devices\/(\d+)$/, async (m, q, main) => {
   bindAlerts(main);
   bindReadsDelete(main);
   $('#read').onclick = () => meterReadDialog(d.customer_id, [d]);
+  if ($('#walk')) $('#walk').onclick = async () => { await api('/api/devices/' + d.id + '/walk', { method: 'POST' }).catch(fail); toast('הבקשה נשלחה – הסריקה תתבצע בעדכון הבא של התוכנה'); route(); };
   $('#edit').onclick = () => {
     const bg = modal('עריכת מכשיר', `<div class="f"><label>שם / תיאור</label><input name="label" value="${esc(d.label)}" placeholder="${esc(d.model)}"></div>
       <div class="f"><label>מיקום</label><input name="location" value="${esc(d.location)}" placeholder="למשל: חדר מורים"></div>

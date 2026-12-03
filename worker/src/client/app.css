@@ -114,6 +114,8 @@ td .btns{flex-wrap:nowrap}
 .tn.low{box-shadow:0 0 0 2px #FCA5A5}
 .tbar{display:flex;align-items:center;gap:10px;margin:8px 0}
 .tbar .name{width:120px;font-size:13px}
+.sup-h{font-size:12px;font-weight:700;color:var(--mut);margin:14px 0 6px}.sup-h:first-child{margin-top:0}
+.walkreq{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}
 .tbar .bar{flex:1;height:14px;border-radius:7px;background:#eef1f5;overflow:hidden}
 .tbar .bar i{display:block;height:100%}
 .tbar .pct{width:110px;font-size:13px;text-align:left;direction:ltr}

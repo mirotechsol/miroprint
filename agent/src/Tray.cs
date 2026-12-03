@@ -29,7 +29,7 @@ namespace MirotechMeter
             var menu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes };
             menu.Items.Add("פתח את OmniPrint", null, (s, e) => ShowForm());
             menu.Items.Add("סרוק מדפסות עכשיו", null, (s, e) => Ui.SendCommand("scan"));
-            var qrItem = new ToolStripMenuItem("קוד QR לפתיחת קריאת שירות", null, (s, e) => QrForm.ShowFor(null));
+            var qrItem = new ToolStripMenuItem("פתיחת קריאה", null, (s, e) => QrForm.ShowFor(null));
             menu.Items.Add(qrItem);
             menu.Opening += (s, e) => qrItem.Visible = QrForm.Available();
             menu.Items.Add("בדיקת חיבור לענן", null, (s, e) => DiagForm.ShowDiag(null));
@@ -292,7 +292,7 @@ namespace MirotechMeter
             bar.Controls.AddRange(new Control[] { bRefresh, bScan, bEmail, bUpdate });
             var tip = new ToolTip { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 6000 };
             iExport = header.AddIcon(IconButton.Glyph.Export, "ייצא קובץ דוח (אופליין)", tip, (s, e) => ExportFile(s, e));
-            iQr = header.AddIcon(IconButton.Glyph.Qr, "QR לפתיחת קריאת שירות", tip, (s, e) => QrForm.ShowFor(this));
+            iQr = header.AddIcon(IconButton.Glyph.Qr, "פתיחת קריאה", tip, (s, e) => QrForm.ShowFor(this));
             iAdd = header.AddIcon(IconButton.Glyph.Add, "הוסף מדפסת לפי IP", tip, AddIp);
             iDiag = header.AddIcon(IconButton.Glyph.Diag, "בדיקת חיבור לענן", tip, (s, e) => DiagForm.ShowDiag(this));
             header.AddIcon(IconButton.Glyph.Settings, "הגדרות", tip, (s, e) => new SettingsForm().ShowDialog(this));
@@ -745,6 +745,20 @@ namespace MirotechMeter
             if (n.Contains("yellow")) return (Color.FromArgb(234, 179, 8), "צהוב");
             return (Color.FromArgb(34, 34, 34), "שחור");
         }
+        static string PartName(Supply s)
+        {
+            var n = (s.name ?? "").ToLower();
+            string baseName = s.type == 4 || n.Contains("waste") ? "מיכל טונר פסולת"
+                : s.type == 9 || n.Contains("drum") || n.Contains("opc") || n.Contains("photoconductor") ? "תוף"
+                : s.type == 10 || n.Contains("developer") ? "דבלופר"
+                : s.type == 15 || n.Contains("fuser") ? "יחידת קיבוע (Fuser)"
+                : s.type == 20 || n.Contains("transfer") || n.Contains("belt") ? "יחידת העברה"
+                : s.type == 18 || n.Contains("clean") ? "יחידת ניקוי"
+                : s.name;
+            if (s.type == 4 || baseName == s.name) return baseName;
+            var c = ((s.color ?? "") + " " + n).ToLower();
+            return baseName + (c.Contains("cyan") ? " ציאן" : c.Contains("magenta") ? " מג'נטה" : c.Contains("yellow") ? " צהוב" : c.Contains("black") ? " שחור" : "");
+        }
         static int Order(Supply s) { var n = ((s.color ?? "") + " " + (s.name ?? "")).ToLower(); return n.Contains("cyan") ? 1 : n.Contains("magenta") ? 2 : n.Contains("yellow") ? 3 : 0; }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -826,28 +840,28 @@ namespace MirotechMeter
             }
 
             // other supplies
-            var others = (d.supplies ?? new List<Supply>()).Where(s => !IsToner(s) && s.pct.HasValue).Take(4).ToList();
+            var others = (d.supplies ?? new List<Supply>()).Where(s => !IsToner(s) && s.pct.HasValue).OrderBy(s => s.type).ThenBy(Order).Take(6).ToList();
             int oy = cy + 28 + th + 18;
             if (others.Count > 0 && oy + 40 < Height)
             {
-                using (var b = new SolidBrush(Ui.Ink)) g.DrawString("מתכלים נוספים", Sec, b, new RectangleF(pad, oy, W - 2 * pad, 22), rtl);
+                using (var b = new SolidBrush(Ui.Ink)) g.DrawString("תופים, יחידות ומיכל פסולת", Sec, b, new RectangleF(pad, oy, W - 2 * pad, 22), rtl);
                 oy += 28;
                 foreach (var s in others)
                 {
                     if (oy + 20 > Height - 10) break;
                     var n = (s.name ?? "").ToLower();
-                    string heb = s.type == 4 || n.Contains("waste") ? "מיכל פסולת" : s.type == 9 || n.Contains("drum") || n.Contains("opc") ? "תוף" : s.type == 15 || n.Contains("fuser") ? "Fuser" : s.name;
-                    int pct = Math.Max(0, Math.Min(100, s.pct.Value));
-                    // waste container: high = bad
                     bool waste = s.type == 4 || n.Contains("waste");
-                    var col = waste ? (pct >= 90 ? Red : Green) : (pct <= 10 ? Red : pct <= 25 ? Orange : Green);
-                    int labelW = 150, barW = W - 2 * pad - labelW - 60;
+                    string heb = PartName(s);
+                    int pct = Math.Max(0, Math.Min(100, s.pct.Value));
+                    // Printer-MIB: parts report life left; the waste box reports free space left – low is bad for both
+                    var col = pct <= 10 ? Red : pct <= 25 ? Orange : Color.FromArgb(59, 111, 182);
+                    int labelW = 170, barW = W - 2 * pad - labelW - 110;
                     using (var b = new SolidBrush(Ui.Ink)) g.DrawString(heb, Sub, b, new RectangleF(W - pad - labelW, oy, labelW, 20), rtl);
-                    var bar = new Rectangle(pad + 50, oy + 5, barW, 10);
+                    var bar = new Rectangle(pad + 100, oy + 5, barW, 10);
                     using (var p = Ui.Round(bar, 5)) using (var b = new SolidBrush(Color.FromArgb(234, 238, 244))) g.FillPath(b, p);
                     int fw = (int)(barW * pct / 100.0);
                     if (fw > 6) using (var p = Ui.Round(new Rectangle(bar.Right - fw, bar.Y, fw, bar.Height), 5)) using (var b = new SolidBrush(col)) g.FillPath(b, p);
-                    using (var b = new SolidBrush(Ui.Muted)) g.DrawString(pct + "%", Sub, b, pad, oy);
+                    using (var b = new SolidBrush(pct <= 10 ? Red : Ui.Muted)) g.DrawString(waste ? pct + "% פנוי" : pct + "%", Sub, b, new RectangleF(pad, oy, 95, 20), rtl);
                     oy += 26;
                 }
             }
@@ -977,22 +991,30 @@ namespace MirotechMeter
             using (var code = new QRCoder.QRCode(data))
                 qr = code.GetGraphic(10, Color.Black, Color.White, true);
 
-            Text = "QR לפתיחת קריאת שירות"; RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; Font = Ui.Body;
+            Text = "פתיחת קריאה"; RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; Font = Ui.Body;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent;
-            BackColor = Color.White; ClientSize = new Size(420, 560);
+            BackColor = Color.White; ClientSize = new Size(420, 610);
             try { Icon = Ui.MakeIcon(Light.Green); } catch { }
             var title = new Label { Text = "תקלה במכונה?", Font = new Font("Segoe UI", 18f, FontStyle.Bold), ForeColor = Ui.Navy, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 14, 400, 40) };
             var sub = new Label { Text = "סרקו את הקוד לפתיחת קריאת שירות", AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 54, 400, 24) };
             var pic = new PictureBox { Image = qr, SizeMode = PictureBoxSizeMode.Zoom, Bounds = new Rectangle(85, 86, 250, 250) };
             var who = new Label { Text = customer + (dealer != "" ? "\n" + dealer + (phone != "" ? " · " + phone : "") : ""), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(91, 107, 130), Bounds = new Rectangle(10, 342, 400, 44) };
-            var info = new Label { Text = "הדביקו את המדבקה על המכונה. מי שסורק יכול לדווח על תקלה, והמשכיר מקבל התרעה מיד.", AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gray, Bounds = new Rectangle(20, 392, 380, 44) };
-            var bPrint = new Button { Text = "הדפסה", Bounds = new Rectangle(220, 450, 180, 40), FlatStyle = FlatStyle.Flat, BackColor = Ui.Navy, ForeColor = Color.White };
-            var bSave = new Button { Text = "שמירה כתמונה", Bounds = new Rectangle(20, 450, 180, 40), FlatStyle = FlatStyle.Flat, BackColor = Color.White };
-            var bClose = new Button { Text = "סגירה", Bounds = new Rectangle(150, 505, 120, 34), FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.Cancel };
+            var info = new Label { Text = "סרקו בטלפון, או לחצו \"פתיחת קריאה ידנית\" לפתיחה כאן במחשב. אפשר גם להדפיס מדבקה ולהדביק על המכונה.", AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.Gray, Bounds = new Rectangle(20, 392, 380, 44) };
+            // open the same service-call page here on this computer (no phone needed)
+            var bOpen = RoundButton.Make("פתיחת קריאה ידנית", RoundButton.Kind.Accent);
+            bOpen.Bounds = new Rectangle(20, 444, 380, 44);
+            bOpen.Click += (s, e) =>
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); Close(); }
+                catch (Exception ex) { Ui.Info(this, "לא ניתן לפתוח את הדפדפן: " + ex.Message, MessageBoxIcon.Warning); }
+            };
+            var bPrint = new Button { Text = "הדפסת מדבקה", Bounds = new Rectangle(220, 500, 180, 40), FlatStyle = FlatStyle.Flat, BackColor = Ui.Navy, ForeColor = Color.White };
+            var bSave = new Button { Text = "שמירה כתמונה", Bounds = new Rectangle(20, 500, 180, 40), FlatStyle = FlatStyle.Flat, BackColor = Color.White };
+            var bClose = new Button { Text = "סגירה", Bounds = new Rectangle(150, 556, 120, 34), FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.Cancel };
             bPrint.FlatAppearance.BorderColor = Ui.Navy;
             bPrint.Click += (s, e) => Print();
             bSave.Click += (s, e) => Save();
-            Controls.AddRange(new Control[] { title, sub, pic, who, info, bPrint, bSave, bClose });
+            Controls.AddRange(new Control[] { title, sub, pic, who, info, bOpen, bPrint, bSave, bClose });
             CancelButton = bClose;
         }
 

@@ -295,9 +295,11 @@ namespace MirotechMeter
         void DoWalks(Cloud c, List<string> serials)
         {
             var col = new SnmpCollector(cfg.Communities, profiles);
-            foreach (var s in serials.Take(3))
+            foreach (var raw in serials.Take(3))
             {
-                if (state.Walked.Contains(s)) continue;
+                bool force = raw.StartsWith("!");             // requested by the dealer from the panel
+                var s = raw.TrimStart('!');
+                if (!force && state.Walked.Contains(s)) continue;
                 var d = state.Devices.FirstOrDefault(x => x.serial == s);
                 if (d == null) continue;
                 try
@@ -306,7 +308,7 @@ namespace MirotechMeter
                     var oid = new SnmpCollector(cfg.Communities, new List<Profile>()).Poll(d.ip)?.SysObjectId;
                     var dump = col.WalkDump(d.ip, oid);
                     c.Post("api/agent/walk", new { serial = d.serial, mac = d.mac, ip = d.ip, manufacturer = d.manufacturer, model = d.model, data = dump });
-                    state.Walked.Add(s);
+                    if (!state.Walked.Contains(s)) state.Walked.Add(s);
                 }
                 catch (Exception ex) { Log.Write("walk: " + ex.Message); }
             }

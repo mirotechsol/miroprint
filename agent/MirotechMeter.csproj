@@ -5,13 +5,14 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>9.0</LangVersion>
     <Nullable>disable</Nullable>
-    <AssemblyName>MirotechMeter</AssemblyName>
+    <AssemblyName>OmniPrint</AssemblyName>
     <RootNamespace>MirotechMeter</RootNamespace>
     <ApplicationIcon>assets\app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
-    <Company>Mirotech Solutions</Company>
-    <Product>MIROPRINT</Product>
-    <Description>MIROPRINT – printer meter reading agent</Description>
+    <Version>1.2.0</Version>
+    <Company>mirotech</Company>
+    <Product>OmniPrint</Product>
+    <AssemblyTitle>OmniPrint</AssemblyTitle>
+    <Description>OmniPrint – printer meter reading agent</Description>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
@@ -29,5 +30,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="assets\default-profiles.json" LogicalName="default-profiles.json" />
+    <EmbeddedResource Include="assets\wm-700.ttf" LogicalName="wm-700.ttf" />
   </ItemGroup>
 </Project>

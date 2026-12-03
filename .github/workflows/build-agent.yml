@@ -52,17 +52,17 @@ jobs:
         run: |
           [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1
-          & $signtool.FullName sign /f cert.pfx /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 installer\Output\MirotechMeter_Setup.exe
+          & $signtool.FullName sign /f cert.pfx /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 installer\Output\OmniPrint_Setup.exe
           Remove-Item cert.pfx
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MirotechMeter_Setup
-          path: installer/Output/MirotechMeter_Setup.exe
+          name: OmniPrint_Setup
+          path: installer/Output/OmniPrint_Setup.exe
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: installer/Output/MirotechMeter_Setup.exe
+          files: installer/Output/OmniPrint_Setup.exe
           overwrite_files: true

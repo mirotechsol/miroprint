@@ -25,9 +25,9 @@ namespace MirotechMeter
         public TrayContext(bool show)
         {
             Paths.Ensure();
-            icon = new NotifyIcon { Visible = true, Text = "MIROPRINT" };
+            icon = new NotifyIcon { Visible = true, Text = "OmniPrint" };
             var menu = new ContextMenuStrip { RightToLeft = RightToLeft.Yes };
-            menu.Items.Add("פתח את MIROPRINT", null, (s, e) => ShowForm());
+            menu.Items.Add("פתח את OmniPrint", null, (s, e) => ShowForm());
             menu.Items.Add("סרוק מדפסות עכשיו", null, (s, e) => Ui.SendCommand("scan"));
             var qrItem = new ToolStripMenuItem("קוד QR לפתיחת קריאת שירות", null, (s, e) => QrForm.ShowFor(null));
             menu.Items.Add(qrItem);
@@ -70,7 +70,7 @@ namespace MirotechMeter
                 if (old != null) Ui.Destroy(old);
                 current = light;
             }
-            var tip = "MIROPRINT – " + text;
+            var tip = "OmniPrint – " + text;
             icon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 
@@ -84,7 +84,7 @@ namespace MirotechMeter
     static class Ui
     {
         public static readonly Font Body = new Font("Segoe UI", 10f);
-        public static readonly Color Navy = Color.FromArgb(19, 41, 75), Amber = Color.FromArgb(242, 169, 0);
+        public static readonly Color Navy = Color.FromArgb(19, 41, 75), Amber = Color.FromArgb(247, 128, 26);
         public static readonly Color Bg = Color.FromArgb(244, 246, 250), Ink = Color.FromArgb(15, 27, 45), Muted = Color.FromArgb(91, 107, 130), Line = Color.FromArgb(227, 232, 241);
 
         public static GraphicsPath Round(Rectangle r, int radius)
@@ -115,10 +115,59 @@ namespace MirotechMeter
                 g.FillRectangle(navy, R(7, 14, 26, 13));
                 g.FillRectangle(white, R(12, 23, 16, 10));
                 var o = R(12, 23, 16, 10); g.DrawRectangle(pen, o.X, o.Y, o.Width, o.Height);
-                g.FillEllipse(amber, R(26.3f, 16.3f, 4.4f, 4.4f));
+                using (var orange = new SolidBrush(Print)) g.FillEllipse(orange, R(26.3f, 16.3f, 4.4f, 4.4f));
             }
         }
         public static readonly Font Big = new Font("Segoe UI Semibold", 13f);
+        public static readonly Color Omni = Color.FromArgb(29, 111, 224), OmniLight = Color.FromArgb(77, 166, 255), Print = Color.FromArgb(247, 128, 26);
+
+        static System.Drawing.Text.PrivateFontCollection pfc;
+        static FontFamily wmFamily;
+        /// <summary>Wordmark font (Poppins Bold, embedded – no installation on the customer PC).</summary>
+        static FontFamily WmFamily
+        {
+            get
+            {
+                if (wmFamily != null) return wmFamily;
+                try
+                {
+                    using (var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("wm-700.ttf"))
+                    {
+                        var bytes = new byte[s.Length]; s.Read(bytes, 0, bytes.Length);
+                        var mem = Marshal.AllocCoTaskMem(bytes.Length);       // must stay allocated for the life of the process
+                        Marshal.Copy(bytes, 0, mem, bytes.Length);
+                        pfc = new System.Drawing.Text.PrivateFontCollection();
+                        pfc.AddMemoryFont(mem, bytes.Length);
+                        wmFamily = pfc.Families[0];
+                    }
+                }
+                catch { wmFamily = new FontFamily("Segoe UI"); }
+                return wmFamily;
+            }
+        }
+        public static Font WmFont(float px)
+        {
+            var f = WmFamily;
+            var style = f.IsStyleAvailable(FontStyle.Bold) ? FontStyle.Bold : FontStyle.Regular;
+            return new Font(f, px, style, GraphicsUnit.Pixel);
+        }
+        /// <summary>Draws "OmniPrint" (Omni blue, Print orange). Returns the width. Pass draw=false to measure only.</summary>
+        public static float DrawWordmark(Graphics g, float x, float y, float px, bool dark, bool draw = true)
+        {
+            var tf = g.TextRenderingHint; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using (var f = WmFont(px))
+            {
+                var fmt = StringFormat.GenericTypographic;
+                float w1 = g.MeasureString("Omni", f, PointF.Empty, fmt).Width, w2 = g.MeasureString("Print", f, PointF.Empty, fmt).Width;
+                if (draw)
+                {
+                    using (var b1 = new SolidBrush(dark ? OmniLight : Omni)) g.DrawString("Omni", f, b1, x, y, fmt);
+                    using (var b2 = new SolidBrush(Print)) g.DrawString("Print", f, b2, x + w1, y, fmt);
+                }
+                g.TextRenderingHint = tf;
+                return w1 + w2;
+            }
+        }
 
         /// <summary>Rotating arc spinner (track + 100° arc).</summary>
         public static void Spinner(Graphics g, Rectangle r, int angle, Color arc, Color track)
@@ -180,11 +229,11 @@ namespace MirotechMeter
         public static void SendCommand(string cmd)
         {
             try { Paths.Ensure(); File.WriteAllText(Path.Combine(Paths.Commands, Guid.NewGuid().ToString("N") + ".cmd"), cmd); }
-            catch (Exception ex) { MessageBox.Show("לא ניתן לשלוח פקודה לשירות: " + ex.Message, "MIROPRINT", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign); }
+            catch (Exception ex) { MessageBox.Show("לא ניתן לשלוח פקודה לשירות: " + ex.Message, "OmniPrint", MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign); }
         }
 
         public static void Info(IWin32Window owner, string msg, MessageBoxIcon ic = MessageBoxIcon.Information) =>
-            MessageBox.Show(owner, msg, "MIROPRINT", MessageBoxButtons.OK, ic, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            MessageBox.Show(owner, msg, "OmniPrint", MessageBoxButtons.OK, ic, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
 
         public static string Ago(long t)
         {
@@ -202,7 +251,7 @@ namespace MirotechMeter
         readonly HeaderPanel header = new HeaderPanel();
         readonly ListView list = new ListView();
         readonly DetailPanel detail = new DetailPanel();
-        readonly RoundButton bRefresh, bScan, bEmail;
+        readonly RoundButton bRefresh, bScan, bEmail, bUpdate;
         readonly IconButton iExport, iQr, iAdd, iDiag;
         readonly Timer timer = new Timer { Interval = 1500 };
         readonly Timer spin = new Timer { Interval = 40 };
@@ -215,14 +264,14 @@ namespace MirotechMeter
 
         public MainForm()
         {
-            Text = "MIROPRINT – קריאת מונים";
+            Text = "OmniPrint – קריאת מונים";
             RightToLeft = RightToLeft.Yes; RightToLeftLayout = true;
             Font = Ui.Body; BackColor = Ui.Bg;
             Size = new Size(1060, 680); MinimumSize = new Size(880, 560);
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Ui.MakeIcon(Light.Green); } catch { }
 
-            header.Dock = DockStyle.Top; header.Height = 108;
+            header.Dock = DockStyle.Top; header.Height = 116;
 
             // bottom action bar
             var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 66, Padding = new Padding(16, 13, 16, 10), BackColor = Color.White, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
@@ -233,7 +282,14 @@ namespace MirotechMeter
             bScan.Click += (s, e) => Start("scan");
             spin.Tick += (s, e) => { header.Angle = (header.Angle + 12) % 360; header.Invalidate(); bRefresh.Angle = bScan.Angle = header.Angle; if (bRefresh.Spinning) bRefresh.Invalidate(); if (bScan.Spinning) bScan.Invalidate(); };
             bEmail.Click += SendEmail;
-            bar.Controls.AddRange(new Control[] { bRefresh, bScan, bEmail });
+            bUpdate = RoundButton.Make("עדכן עכשיו לגרסה 0.00.00", RoundButton.Kind.Accent);
+            bUpdate.Visible = false;
+            bUpdate.Click += (s, e) =>
+            {
+                if (MessageBox.Show(this, "התוכנה תתעדכן לגרסה החדשה ותיפתח מחדש בעוד כדקה.\nההגדרות והרישוי נשמרים.\n\nלעדכן עכשיו?", "OmniPrint", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) != DialogResult.Yes) return;
+                Start("update");
+            };
+            bar.Controls.AddRange(new Control[] { bRefresh, bScan, bEmail, bUpdate });
             var tip = new ToolTip { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 6000 };
             iExport = header.AddIcon(IconButton.Glyph.Export, "ייצא קובץ דוח (אופליין)", tip, (s, e) => ExportFile(s, e));
             iQr = header.AddIcon(IconButton.Glyph.Qr, "QR לפתיחת קריאת שירות", tip, (s, e) => QrForm.ShowFor(this));
@@ -276,14 +332,15 @@ namespace MirotechMeter
         void Start(string cmd)
         {
             Ui.SendCommand(cmd);
-            pending = cmd == "scan" ? "discover" : "poll"; pendingAt = Util.Now();
+            pending = cmd == "scan" ? "discover" : cmd == "update" ? "update" : "poll"; pendingAt = Util.Now();
             ApplyBusy(pending);
         }
 
         void ApplyBusy(string busy)
         {
             bool on = busy != "";
-            header.Busy = busy == "discover" ? "סורק את כל הרשת…" : busy == "poll" ? "קורא נתונים מהמדפסות…" : "";
+            header.Busy = busy == "discover" ? "סורק את כל הרשת…" : busy == "poll" ? "קורא נתונים מהמדפסות…" : busy == "update" ? "מתעדכן לגרסה חדשה…" : "";
+            bUpdate.Spinning = busy == "update"; bUpdate.Enabled = busy != "update";
             bRefresh.Spinning = busy == "poll"; bScan.Spinning = busy == "discover";
             bRefresh.Text = busy == "poll" ? "מרענן…" : "רענן מדפסות";
             bScan.Text = busy == "discover" ? "סורק רשת…" : "סריקת רשת מלאה";
@@ -314,6 +371,9 @@ namespace MirotechMeter
             header.Line2 = $"סריקה אחרונה: {Ui.Ago(st.LastScan)}" + (cfg.Offline ? "" : $"   ·   עדכון ענן: {Ui.Ago(st.LastCloudContact)}" + (st.Queued > 0 ? $"   ·   ממתינים לשליחה: {st.Queued}" : ""));
             header.Invalidate();
             bEmail.Visible = !cfg.Offline;
+            bool upd = !cfg.Offline && Updater.IsNewer(st.LatestVersion) && st.UpdateUrl != "";
+            if (upd) { var t = "עדכן עכשיו לגרסה " + st.LatestVersion; if (bUpdate.Text != t && (st.Busy ?? "") != "update") bUpdate.Text = t; }
+            bUpdate.Visible = upd || (st.Busy ?? "") == "update";
             if (iQr.Hidden == QrForm.Available() || iDiag.Hidden != cfg.Offline) { iQr.Hidden = !QrForm.Available(); iDiag.Hidden = cfg.Offline; header.PerformLayout(); }
 
             var json = JsonConvert.SerializeObject(st.Devices) + string.Join(",", cfg.Excluded ?? new List<string>());
@@ -389,7 +449,7 @@ namespace MirotechMeter
                 emailWait.Stop(); emailWait.Dispose(); emailWait = null;
                 bEmail.Enabled = true; bEmail.Text = "שלח דוח למשכיר";
                 if (r != null && r.StartsWith("ok:")) Ui.Info(this, "הדוח נשלח בהצלחה למשכיר" + (r.Length > 3 ? " (" + r.Substring(3) + ")" : ""));
-                else if (MessageBox.Show(this, "לא ניתן לשלוח כרגע (אין חיבור לאינטרנט?).\nלהפיק קובץ דוח ולשלוח אותו ידנית?", "MIROPRINT", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) == DialogResult.Yes)
+                else if (MessageBox.Show(this, "לא ניתן לשלוח כרגע (אין חיבור לאינטרנט?).\nלהפיק קובץ דוח ולשלוח אותו ידנית?", "OmniPrint", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign) == DialogResult.Yes)
                     ExportFile(this, EventArgs.Empty);
             };
             emailWait.Start();
@@ -438,7 +498,6 @@ namespace MirotechMeter
         public Light Light = Light.Gray;
         public string StatusText = "", Error = "", Line1 = "", Line2 = "", Busy = "";
         public int Angle;
-        static readonly Font Word = new Font("Segoe UI", 19f, FontStyle.Bold);
         static readonly Font Small = new Font("Segoe UI", 9.5f);
         static readonly Font Pill = new Font("Segoe UI Semibold", 10f);
         public HeaderPanel() { DoubleBuffered = true; ResizeRedraw = true; BackColor = Ui.Navy; }
@@ -459,7 +518,7 @@ namespace MirotechMeter
         {
             base.OnLayout(e);
             int x = 18;
-            foreach (var b in icons) { b.Visible = !b.Hidden; if (b.Hidden) continue; b.Location = new Point(x, 62); x += 44; }
+            foreach (var b in icons) { b.Visible = !b.Hidden; if (b.Hidden) continue; b.Location = new Point(x, 66); x += 44; }
             iconsRight = x;
             Invalidate();
         }
@@ -472,17 +531,16 @@ namespace MirotechMeter
             int W = Width;
             // logo + wordmark at the right (RTL)
             Ui.DrawLogo(g, new Rectangle(W - 70, 18, 48, 48));
-            var miro = "MIRO"; var print = "PRINT";
-            var s1 = g.MeasureString(miro, Word); var s2 = g.MeasureString(print, Word);
-            float x = W - 82 - s1.Width - s2.Width + 8;
-            using (var white = new SolidBrush(Color.White)) g.DrawString(miro, Word, white, x, 20);
-            using (var amber = new SolidBrush(Ui.Amber)) g.DrawString(print, Word, amber, x + s1.Width - 8, 20);
+            float ww = Ui.DrawWordmark(g, 0, 0, 30, true, false);
+            float x = W - 84 - ww;
+            Ui.DrawWordmark(g, x, 18, 30, true);
+            using (var byF = new Font("Segoe UI", 8.5f)) using (var byB = new SolidBrush(Color.FromArgb(150, 170, 200))) g.DrawString("by mirotech", byF, byB, x + 1, 52);
             var rtl = new StringFormat(StringFormatFlags.DirectionRightToLeft);
             using (var soft = new SolidBrush(Color.FromArgb(200, 214, 235)))
             {
                 float lx = iconsRight + 12;
-                g.DrawString(Line1, Small, soft, new RectangleF(lx, 68, W - 16 - lx, 18), rtl);
-                g.DrawString(Line2, Small, soft, new RectangleF(lx, 85, W - 16 - lx, 18), rtl);
+                g.DrawString(Line1, Small, soft, new RectangleF(lx, 74, W - 16 - lx, 18), rtl);
+                g.DrawString(Line2, Small, soft, new RectangleF(lx, 91, W - 16 - lx, 18), rtl);
             }
             // status pill at the left (spinner while scanning)
             var txt = Busy != "" ? Busy : StatusText + (Error != "" ? " · " + Error : "");
@@ -838,9 +896,9 @@ namespace MirotechMeter
         public SettingsForm()
         {
             var cfg = AgentConfig.Load();
-            Text = "הגדרות חיבור"; RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; Font = Ui.Body;
+            Text = "הגדרות"; RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; Font = Ui.Body;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(470, 330);
+            ClientSize = new Size(470, 362);
             var y = 16;
             Label L(string t) { var l = new Label { Text = t, AutoSize = true, Location = new Point(16, y) }; Controls.Add(l); y += 26; return l; }
             TextBox T(string v, bool pass = false) { var t = new TextBox { Text = v, Width = 430, Location = new Point(16, y), UseSystemPasswordChar = pass, RightToLeft = RightToLeft.No }; Controls.Add(t); y += 34; return t; }
@@ -852,9 +910,10 @@ namespace MirotechMeter
             L("משתמש וסיסמה לפרוקסי (לא חובה):");
             var tUser = new TextBox { Text = cfg.ProxyUser, Width = 210, Location = new Point(236, y), RightToLeft = RightToLeft.No }; Controls.Add(tUser);
             var tPass = new TextBox { Text = cfg.ProxyPass, Width = 210, Location = new Point(16, y), UseSystemPasswordChar = true, RightToLeft = RightToLeft.No }; Controls.Add(tPass); y += 40;
+            var chkUpd = new CheckBox { Text = "עדכון גרסה אוטומטי בחצות (00:00)", AutoSize = true, Checked = cfg.AutoUpdate, Location = new Point(16, y), Visible = !cfg.Offline }; Controls.Add(chkUpd); y += 30;
             var info = new Label { Text = $"שרת: {cfg.Server}\nקוד: {(cfg.Token.Length > 6 ? cfg.Token.Substring(0, 6) + "…" : "—")}", AutoSize = true, ForeColor = Color.Gray, Location = new Point(16, y) }; Controls.Add(info);
-            var ok = new Button { Text = "שמירה", Width = 100, Height = 32, Location = new Point(346, 286), DialogResult = DialogResult.OK };
-            var cancel = new Button { Text = "ביטול", Width = 100, Height = 32, Location = new Point(236, 286), DialogResult = DialogResult.Cancel };
+            var ok = new Button { Text = "שמירה", Width = 100, Height = 32, Location = new Point(346, 318), DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "ביטול", Width = 100, Height = 32, Location = new Point(236, 318), DialogResult = DialogResult.Cancel };
             Controls.Add(ok); Controls.Add(cancel); AcceptButton = ok; CancelButton = cancel;
             ok.Click += (s, e) =>
             {
@@ -863,6 +922,7 @@ namespace MirotechMeter
                     var c = AgentConfig.Load();
                     c.Proxy = rNone.Checked ? "none" : rMan.Checked ? tProxy.Text.Trim() : "";
                     c.ProxyUser = tUser.Text.Trim(); c.ProxyPass = tPass.Text;
+                    c.AutoUpdate = chkUpd.Checked;
                     c.Save();
                     Ui.SendCommand("upload");
                 }
@@ -958,7 +1018,7 @@ namespace MirotechMeter
                 g.DrawImage(qr, new Rectangle(170, 190, 460, 460));
                 g.DrawString(customer, fName, Brushes.Black, new RectangleF(20, 680, 760, 50), rtl);
                 if (dealer != "") g.DrawString(dealer + (phone != "" ? " · " + phone : ""), fSmall, grey, new RectangleF(20, 740, 760, 44), rtl);
-                g.DrawString("MIROPRINT", fSmall, navy, new RectangleF(20, 900, 760, 44), new StringFormat { Alignment = StringAlignment.Center });
+                g.DrawString("OmniPrint · by mirotech", fSmall, navy, new RectangleF(20, 900, 760, 44), new StringFormat { Alignment = StringAlignment.Center });
             }
             return bmp;
         }
@@ -968,7 +1028,7 @@ namespace MirotechMeter
             try
             {
                 using (var sticker = Sticker())
-                using (var doc = new System.Drawing.Printing.PrintDocument { DocumentName = "MIROPRINT QR" })
+                using (var doc = new System.Drawing.Printing.PrintDocument { DocumentName = "OmniPrint QR" })
                 using (var dlg = new PrintDialog { Document = doc, UseEXDialog = true })
                 {
                     doc.PrintPage += (s, e) =>
@@ -987,7 +1047,7 @@ namespace MirotechMeter
 
         void Save()
         {
-            using (var dlg = new SaveFileDialog { Filter = "תמונה (*.png)|*.png", FileName = "MIROPRINT-QR.png", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) })
+            using (var dlg = new SaveFileDialog { Filter = "תמונה (*.png)|*.png", FileName = "OmniPrint-QR.png", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 using (var sticker = Sticker()) sticker.Save(dlg.FileName, System.Drawing.Imaging.ImageFormat.Png);
@@ -1007,7 +1067,7 @@ namespace MirotechMeter
 {
     static class TrayPin
     {
-        const string Key = @"Software\MIROPRINT";
+        const string Key = @"Software\OmniPrint";
 
         static bool Enabled()
         {
@@ -1055,7 +1115,7 @@ namespace MirotechMeter
                     if (k.GetValue("HintShown") != null) return;
                     k.SetValue("HintShown", 1, RegistryValueKind.DWord);
                 }
-                icon.ShowBalloonTip(10000, "MIROPRINT פועלת", "כדי שהאייקון יופיע תמיד ליד השעון: לחצו על החץ ^ בשורת המשימות וגררו את האייקון החוצה.", ToolTipIcon.Info);
+                icon.ShowBalloonTip(10000, "OmniPrint פועלת", "כדי שהאייקון יופיע תמיד ליד השעון: לחצו על החץ ^ בשורת המשימות וגררו את האייקון החוצה.", ToolTipIcon.Info);
             }
             catch { }
         }
@@ -1069,22 +1129,23 @@ namespace MirotechMeter
         {
             var st = AgentState.Load();
             var cfg = AgentConfig.Load();
-            Text = "אודות MIROPRINT"; RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; Font = Ui.Body;
+            Text = "אודות OmniPrint"; RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; Font = Ui.Body;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent;
             BackColor = Color.White; ClientSize = new Size(380, 330);
             try { Icon = Ui.MakeIcon(Light.Green); } catch { }
             var logo = new PictureBox { Bounds = new Rectangle(158, 18, 64, 64), SizeMode = PictureBoxSizeMode.Zoom };
             try { logo.Image = Ui.MakeIcon(Light.Green).ToBitmap(); } catch { }
-            var name = new Label { Text = "MIROPRINT", Font = new Font("Segoe UI", 20f, FontStyle.Bold), ForeColor = Ui.Navy, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 86, 360, 38), RightToLeft = RightToLeft.No };
-            var by = new Label { Text = "by Mirotech", ForeColor = Color.Gray, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 122, 360, 22), RightToLeft = RightToLeft.No };
-            var ver = new Label { Text = "גרסה " + Util.Version + (cfg.Offline ? " · לא מקוונת" : ""), Font = new Font("Segoe UI", 11f, FontStyle.Bold), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 152, 360, 26) };
+            var name = new Panel { Bounds = new Rectangle(10, 86, 360, 38) };
+            name.Paint += (s, e) => { e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; float w = Ui.DrawWordmark(e.Graphics, 0, 0, 32, false, false); Ui.DrawWordmark(e.Graphics, (name.Width - w) / 2, 0, 32, false); };
+            var by = new Label { Text = "by mirotech", ForeColor = Color.Gray, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 124, 360, 20), RightToLeft = RightToLeft.No };
+            var ver = new Label { Text = "גרסה " + Util.Version + (cfg.Offline ? " · לא מקוונת" : Updater.IsNewer(st.LatestVersion) ? " · זמינה גרסה " + st.LatestVersion : " · מעודכנת"), Font = new Font("Segoe UI", 11f, FontStyle.Bold), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 152, 360, 26) };
             var info = new Label
             {
                 Text = (st.Customer != "" ? "לקוח: " + st.Customer + "\n" : "") + (st.Dealer != "" ? "משכיר: " + st.Dealer + (st.DealerPhone != "" ? " · " + st.DealerPhone : "") + "\n" : "")
                     + "קוד התקנה: " + (cfg.Token.Length > 6 ? cfg.Token.Substring(0, 6) + "…" : "—"),
                 ForeColor = Color.FromArgb(91, 107, 130), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 182, 360, 64),
             };
-            var copy = new Label { Text = "© " + DateTime.Now.Year + " Mirotech Solutions · מירוטק פתרונות", ForeColor = Color.Gray, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 250, 360, 22) };
+            var copy = new Label { Text = "© " + DateTime.Now.Year + " mirotech · מירוטק פתרונות", ForeColor = Color.Gray, AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(10, 250, 360, 22) };
             var ok = new Button { Text = "סגירה", Bounds = new Rectangle(130, 284, 120, 32), DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat };
             Controls.AddRange(new Control[] { logo, name, by, ver, info, copy, ok });
             AcceptButton = ok; CancelButton = ok;

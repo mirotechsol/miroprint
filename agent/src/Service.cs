@@ -13,7 +13,7 @@ namespace MirotechMeter
 {
     public class MeterService : ServiceBase
     {
-        public const string Name = "MirotechMeter";
+        public const string Name = "OmniPrint";
         Thread worker;
         readonly ManualResetEvent stop = new ManualResetEvent(false);
 
@@ -48,6 +48,7 @@ namespace MirotechMeter
             state.Version = Util.Version;
             state.Error = "";
             state.Revoked = false; // retry once per service start
+            if (Updater.AfterStart()) { state.UpdateStatus = "עודכן לגרסה " + Util.Version; state.Busy = ""; state.Save(); }
             LoadProfiles();
             while (!stop.WaitOne(0))
             {
@@ -132,6 +133,19 @@ namespace MirotechMeter
                 else CloudCall(c => ApplyServerConfig(c.Post("api/agent/heartbeat", new { version = Util.Version })));
                 nextHeartbeat = now + 300;
             }
+            // updates: "update now" from the window, or automatically at 00:00 (local time)
+            if (!cfg.Offline && !state.Revoked && Updater.IsNewer(state.LatestVersion) && state.UpdateUrl != "")
+            {
+                bool manual = cmds.Contains("update");
+                bool nightly = cfg.AutoUpdate && DateTime.Now.Hour == 0 && now - state.LastUpdateTry > 20 * 3600;
+                if (manual || nightly)
+                {
+                    state.LastUpdateTry = now;
+                    SetBusy("update");
+                    try { Updater.Start(cfg, state); state.UpdateStatus = "מתקין גרסה " + state.LatestVersion + "…"; state.Save(); }
+                    catch (Exception ex) { state.Busy = ""; state.UpdateStatus = "העדכון נכשל: " + ex.Message; Log.Write("update: " + ex); state.Save(); }
+                }
+            }
             if (cmds.Contains("email") && !cfg.Offline)
             {
                 CloudCall(c =>
@@ -179,6 +193,7 @@ namespace MirotechMeter
                 if (list.Count > 0 && !list.SequenceEqual(cfg.Communities)) { cfg.Communities = list; changed = true; }
             }
             if (changed) cfg.Save();
+            if (r["latest_version"] != null) { state.LatestVersion = (string)r["latest_version"] ?? ""; state.UpdateUrl = (string)r["update_url"] ?? ""; }
             var pv = (string)r["profiles_version"];
             if (!string.IsNullOrEmpty(pv) && pv != profilesVersion) nextProfiles = 0;
         }

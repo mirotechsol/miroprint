@@ -1,4 +1,4 @@
-// MIROPRINT — cloud Worker (API + dealer panel + agent endpoints)
+// OmniPrint by mirotech — cloud Worker (API + dealer panel + agent endpoints)
 // Bindings: DB (D1), optional FILES (R2, object "installer.exe")
 // Variables: SETUP_KEY (secret, one-time admin setup)
 /*__SOCKETS_IMPORT__*/
@@ -245,7 +245,7 @@ function wrap76(s) {
 }
 function buildMime(cfg, { to, subject, html: body, attachments = [] }) {
   const from = cfg.smtp_from || cfg.smtp_user;
-  const fromName = cfg.smtp_from_name || 'MIROPRINT';
+  const fromName = cfg.smtp_from_name || 'OmniPrint';
   const head = [
     `From: ${mimeWord(fromName)} <${from}>`,
     `To: <${to}>`,
@@ -330,9 +330,9 @@ async function smtpSend(cfg, msg) {
 function mailLayout(title, inner) {
   return `<!doctype html><html dir="rtl" lang="he"><body style="margin:0;background:#f3f5f8;font-family:Arial,sans-serif">
 <div style="max-width:560px;margin:24px auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e3e7ee">
-<div style="background:#13294B;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold"><span dir="ltr" style="letter-spacing:.5px">MIRO<span style="color:#F2A900">PRINT</span></span> &nbsp;·&nbsp; ${esc(title)}</div>
+<div style="background:#13294B;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold"><span dir="ltr" style="font-family:Poppins,Arial,sans-serif;letter-spacing:-.3px"><span style="color:#4DA6FF">Omni</span><span style="color:#F7801A">Print</span></span> &nbsp;·&nbsp; ${esc(title)}</div>
 <div style="padding:24px;color:#1f2a37;font-size:15px;line-height:1.7">${inner}</div>
-<div style="padding:14px 24px;background:#f7f8fa;color:#7a8594;font-size:12px">הודעה אוטומטית ממערכת MIROPRINT של מירוטק פתרונות</div>
+<div style="padding:14px 24px;background:#f7f8fa;color:#7a8594;font-size:12px">הודעה אוטומטית ממערכת OmniPrint · by mirotech</div>
 </div></body></html>`;
 }
 const btn = (href, text) =>
@@ -908,7 +908,7 @@ async function growCheckout(env, user, plan, origin) {
   fd.set('userId', s.grow_user_id);
   if (s.grow_api_key) fd.set('apiKey', s.grow_api_key);
   fd.set('sum', String(sum));
-  fd.set('description', plan === 'yearly' ? 'MIROPRINT – מנוי שנתי' : 'MIROPRINT – מנוי חודשי');
+  fd.set('description', plan === 'yearly' ? 'OmniPrint – מנוי שנתי' : 'OmniPrint – מנוי חודשי');
   fd.set('successUrl', `${origin}/#/billing?paid=1`);
   fd.set('cancelUrl', `${origin}/#/billing`);
   fd.set('notifyUrl', `${origin}/api/grow/notify?k=${s.grow_secret}`);
@@ -967,13 +967,15 @@ function landingPage(agent, customer, dealer, origin) {
   return html(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>התקנת תוכנת קריאת מונים</title><style>
 body{margin:0;font-family:Heebo,Segoe UI,Arial,sans-serif;background:#F4F6FA;color:#0F1B2D}
-.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:22px;font-weight:800;font-size:24px;letter-spacing:.5px;color:#13294B}.brand b{color:#F2A900}
+.brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:22px}
+@font-face{font-family:OmniWM;src:url(/wm-700.ttf) format('truetype');font-weight:700}
+.wm{font-family:OmniWM,Poppins,Arial,sans-serif;font-weight:700;font-size:26px;letter-spacing:-.02em;line-height:1}.wm i{font-style:normal;color:#1D6FE0}.wm b{color:#F7801A}.wm small{display:block;font-family:Heebo,Arial,sans-serif;font-weight:400;font-size:11px;color:#8a94a3;letter-spacing:0;margin-top:3px}
 .card{max-width:560px;margin:40px auto;background:#fff;border-radius:16px;padding:32px;box-shadow:0 4px 24px rgba(0,0,0,.06)}
 h1{font-size:22px;margin:0 0 6px}.sub{color:#6b7684;margin-bottom:24px}
 a.btn{display:block;text-align:center;background:#13294B;color:#fff;text-decoration:none;padding:16px;border-radius:10px;font-size:18px;font-weight:600}
 ol{line-height:2;padding-right:20px}.note{background:#FFF8E6;border-radius:10px;padding:12px 16px;font-size:14px;color:#334}
 </style><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;800&display=swap"></head><body><div class="card">
-<div class="brand" dir="ltr"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#13294B"/><rect x="12" y="7" width="16" height="9" rx="1.5" fill="#fff"/><rect x="7" y="14" width="26" height="13" rx="3" fill="#fff" fill-opacity=".18"/><rect x="12" y="23" width="16" height="10" rx="1.5" fill="#fff"/><circle cx="28.5" cy="18.5" r="2.2" fill="#F2A900"/></svg><span>MIRO<b>PRINT</b></span></div>
+<div class="brand" dir="ltr"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#13294B"/><rect x="12" y="7" width="16" height="9" rx="1.5" fill="#fff"/><rect x="7" y="14" width="26" height="13" rx="3" fill="#fff" fill-opacity=".18"/><rect x="12" y="23" width="16" height="10" rx="1.5" fill="#fff"/><circle cx="28.5" cy="18.5" r="2.2" fill="#F7801A"/></svg><span class="wm"><i>Omni</i><b>Print</b><small>by mirotech</small></span></div>
 <h1>תוכנת קריאת מונים${offline ? ' (גרסה לא מקוונת)' : ''}</h1>
 <div class="sub">עבור: <b>${esc(customer.name)}</b> · מאת: ${esc(dealer.company)}</div>
 <a class="btn" href="${origin}/dl/${agent.token}">הורדת התוכנה</a>
@@ -1089,17 +1091,10 @@ async function handle(req, env, ctx) {
     const customer = await first(env, 'SELECT * FROM customers WHERE id=?', agent.customer_id);
     const dealer = await first(env, 'SELECT * FROM dealers WHERE id=?', agent.dealer_id);
     if (m[1] === 'i') return landingPage(agent, customer, dealer, origin);
-    const fname = `MirotechMeter_Setup_${agent.token}.exe`;
-    const headers = { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${fname}"` };
-    if (env.FILES) {
-      const obj = await env.FILES.get('installer.exe');
-      if (obj) return new Response(obj.body, { headers });
-    }
-    const s = await getSettings(env);
-    if (!s.installer_url) return html('<h2 dir="rtl" style="font-family:Arial">קובץ ההתקנה עדיין לא הועלה למערכת</h2>', 503);
-    const r = await fetch(s.installer_url, { redirect: 'follow' });
-    if (!r.ok) return html('<h2 dir="rtl" style="font-family:Arial">שגיאה בהורדת קובץ ההתקנה</h2>', 502);
-    return new Response(r.body, { headers });
+    const fname = `OmniPrint_Setup_${agent.token}.exe`;
+    const r = await installerResponse(env, fname);
+    if (r) return r;
+    return html('<h2 dir="rtl" style="font-family:Arial">קובץ ההתקנה עדיין לא זמין. נסו שוב מאוחר יותר.</h2>', 503);
   }
 
   if (M === 'GET' && (m = path.match(/^\/logo\/(\d+)$/))) {
@@ -1132,7 +1127,7 @@ async function handle(req, env, ctx) {
     await run(env, `INSERT INTO users(email,name,phone,pass_hash,pass_salt,role,dealer_id,verify_token,created_at) VALUES(?,?,?,?,?,'dealer',?,?,?)`,
       email, b.name, b.phone, hash, salt, d.meta.last_row_id, vt, t);
     try {
-      await sendMail(env, { to: email, subject: 'אימות כתובת המייל – MIROPRINT',
+      await sendMail(env, { to: email, subject: 'אימות כתובת המייל – OmniPrint',
         html: mailLayout('אימות מייל', `שלום ${esc(b.name || '')},<br>תודה שנרשמת למערכת קריאת המונים.<br>לחץ על הכפתור כדי לאמת את המייל ולהתחיל 30 יום ניסיון חינם.${btn(`${origin}/verify?t=${vt}`, 'אימות המייל')}`) });
     } catch (e) {
       return J({ ok: true, warn: 'נרשמת, אך שליחת מייל האימות נכשלה: ' + e.message });
@@ -1145,7 +1140,7 @@ async function handle(req, env, ctx) {
     if (u && !u.email_verified) {
       const vt = u.verify_token || rnd(32);
       await run(env, 'UPDATE users SET verify_token=? WHERE id=?', vt, u.id);
-      await sendMail(env, { to: u.email, subject: 'אימות כתובת המייל – MIROPRINT',
+      await sendMail(env, { to: u.email, subject: 'אימות כתובת המייל – OmniPrint',
         html: mailLayout('אימות מייל', `לחץ לאימות המייל:${btn(`${origin}/verify?t=${vt}`, 'אימות המייל')}`) }).catch(() => {});
     }
     return J({ ok: true });
@@ -1215,7 +1210,7 @@ async function handle(req, env, ctx) {
     if (u) {
       const rt = rnd(32);
       await run(env, 'UPDATE users SET reset_token=?, reset_expires=? WHERE id=?', rt, now() + 3600, u.id);
-      await sendMail(env, { to: u.email, subject: 'איפוס סיסמה – MIROPRINT',
+      await sendMail(env, { to: u.email, subject: 'איפוס סיסמה – OmniPrint',
         html: mailLayout('איפוס סיסמה', `התקבלה בקשה לאיפוס הסיסמה שלך. הקישור בתוקף לשעה.${btn(`${origin}/#/reset?t=${rt}`, 'בחירת סיסמה חדשה')}אם לא ביקשת – התעלם מהמייל.`) }).catch(() => {});
     }
     return J({ ok: true });
@@ -1259,8 +1254,8 @@ async function handle(req, env, ctx) {
     if (user.totp_enabled) return err('האימות הדו-שלבי כבר פעיל');
     const secret = b32enc(crypto.getRandomValues(new Uint8Array(20)));
     await run(env, 'UPDATE users SET totp_secret=? WHERE id=?', secret, user.id);
-    const label = encodeURIComponent('MIROPRINT:' + user.email);
-    return J({ secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('MIROPRINT')}&digits=6&period=30` });
+    const label = encodeURIComponent('OmniPrint:' + user.email);
+    return J({ secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('OmniPrint')}&digits=6&period=30` });
   }
   if (M === 'POST' && path === '/api/me/2fa/enable') {
     if (user.totp_enabled) return err('האימות הדו-שלבי כבר פעיל');
@@ -1811,7 +1806,7 @@ async function adminApi(req, env, path, url, user, origin, areq) {
   if (path === '/api/admin/smtp-test' && M === 'POST') {
     const b = await body(req);
     try {
-      await sendMail(env, { to: b.to || user.email, subject: 'בדיקת SMTP – MIROPRINT', html: mailLayout('בדיקה', 'אם קיבלת את המייל הזה – הגדרות ה-SMTP תקינות ✔') });
+      await sendMail(env, { to: b.to || user.email, subject: 'בדיקת SMTP – OmniPrint', html: mailLayout('בדיקה', 'אם קיבלת את המייל הזה – הגדרות ה-SMTP תקינות ✔') });
       return J({ ok: true });
     } catch (e) { return err('השליחה נכשלה: ' + e.message); }
   }
@@ -1904,6 +1899,41 @@ async function adminApi(req, env, path, url, user, origin, areq) {
   return err('not found', 404);
 }
 
+// ---------- installer / latest version ----------
+// The newest agent version is read from the GitHub release that installer_url points to (cached 30 min).
+async function latestRelease(env) {
+  const s = await getSettings(env);
+  const m = String(s.installer_url || '').match(/github\.com\/([\w.-]+)\/([\w.-]+)\/releases/);
+  const fresh = num(s.latest_checked) && now() - num(s.latest_checked) < 1800;
+  if (m && !fresh) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/releases/latest`, { headers: { 'user-agent': 'OmniPrint', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        const j = await r.json();
+        const asset = (j.assets || []).find((a) => /_Setup\.exe$/i.test(a.name));
+        const ver = String(j.tag_name || '').replace(/^v/i, '');
+        if (/^\d+\.\d+\.\d+$/.test(ver)) await setSetting(env, 'latest_version', ver);
+        if (asset) await setSetting(env, 'latest_installer', asset.browser_download_url);
+      }
+    } catch {}
+    await setSetting(env, 'latest_checked', String(now()));
+    return { version: (await getSettings(env)).latest_version || '', url: (await getSettings(env)).latest_installer || s.installer_url || '' };
+  }
+  return { version: s.latest_version || '', url: s.latest_installer || s.installer_url || '' };
+}
+async function installerResponse(env, fname) {
+  const headers = { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${fname}"`, 'cache-control': 'no-store' };
+  if (env.FILES) {
+    const obj = await env.FILES.get('installer.exe');
+    if (obj) return new Response(obj.body, { headers });
+  }
+  const { url } = await latestRelease(env);
+  if (!url) return null;
+  const r = await fetch(url, { redirect: 'follow' });
+  if (!r.ok) return null;
+  return new Response(r.body, { headers: { ...headers, ...(r.headers.get('content-length') ? { 'content-length': r.headers.get('content-length') } : {}) } });
+}
+
 // ---------- agent API ----------
 async function agentApi(req, env, ctx, path, url) {
   const token = req.headers.get('x-agent-token') || url.searchParams.get('token') || '';
@@ -1917,6 +1947,7 @@ async function agentApi(req, env, ctx, path, url) {
     profiles_version: s.profiles_version || '0',
     alt_urls: (s.alt_server_urls || '').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter((x) => /^https:\/\//.test(x)),
   };
+  if (agent.mode !== 'offline') { const lr = await latestRelease(env); if (lr.version) { cfg.latest_version = lr.version; cfg.update_url = `${url.origin}/api/agent/installer`; } }
   // same install link used on two computers: both report with one token – remember the second hostname
   const checkDup = async (b) => {
     const h = String(b?.hostname || '').slice(0, 60);
@@ -1944,6 +1975,10 @@ async function agentApi(req, env, ctx, path, url) {
     const cust = await first(env, 'SELECT * FROM customers WHERE id=?', agent.customer_id);
     const reportUrl = cust ? `${url.origin}/r/${await ensureReportToken(env, cust)}` : '';
     return J({ ok: true, customer: c?.name, dealer: d?.company, dealer_phone: d?.phone, dealer_email: owner?.email, report_url: reportUrl, ...cfg });
+  }
+  if (M === 'GET' && path === '/api/agent/installer') {
+    const r = await installerResponse(env, 'OmniPrint_Setup.exe');
+    return r || err('installer not available', 503);
   }
   if (M === 'POST' && path === '/api/agent/heartbeat') {
     const b = await body(req);

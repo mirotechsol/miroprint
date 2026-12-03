@@ -34,7 +34,7 @@ namespace MirotechMeter
         public string ToText()
         {
             var sb = new StringBuilder();
-            sb.AppendLine("MIROPRINT – בדיקת חיבור · " + DateTime.Now.ToString("dd/MM/yyyy HH:mm") + " · גרסה " + Util.Version);
+            sb.AppendLine("OmniPrint – בדיקת חיבור · " + DateTime.Now.ToString("dd/MM/yyyy HH:mm") + " · גרסה " + Util.Version);
             sb.AppendLine("מחשב: " + Environment.MachineName + " · שרת: " + Server);
             foreach (var s in Steps) sb.AppendLine((s.Ok ? "✔ " : "✖ ") + s.Name + (string.IsNullOrEmpty(s.Detail) ? "" : " – " + s.Detail));
             sb.AppendLine("תוצאה: " + Summary);
@@ -226,7 +226,7 @@ namespace MirotechMeter
                             block ? "בקשו מ" + (f != "" ? f : "ספק הסינון") + " לאשר את הכתובת " + uri.Host : "נסו שוב מאוחר יותר; אם חוזר – פנו למשכיר");
                         return r;
                     }
-                    r.Steps.Add(new DiagStep { Name = "תשובת השרת", Ok = true, Detail = "MIROPRINT עונה" });
+                    r.Steps.Add(new DiagStep { Name = "תשובת השרת", Ok = true, Detail = "OmniPrint עונה" });
                 }
             }
             catch (Exception ex)

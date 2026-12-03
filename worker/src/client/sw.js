@@ -2,7 +2,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
-    let title = 'MIROPRINT', body = 'התרעה חדשה', tag = 'mm';
+    let title = 'OmniPrint', body = 'התרעה חדשה', tag = 'mm';
     let url = '/#/alerts';
     try {
       const n = await (await fetch('/api/notifications/latest', { credentials: 'include' })).json();

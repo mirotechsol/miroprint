@@ -49,7 +49,7 @@ namespace MirotechMeter
             var h = MakeHandler(cfg);
             http = new HttpClient(h) { Timeout = TimeSpan.FromSeconds(40), BaseAddress = new Uri((server ?? cfg.Server).TrimEnd('/') + "/") };
             http.DefaultRequestHeaders.Add("X-Agent-Token", cfg.Token);
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("MirotechMeter/" + Util.Version);
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("OmniPrint/" + Util.Version);
         }
 
         public JObject Post(string path, object body)

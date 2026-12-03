@@ -1,4 +1,4 @@
-/* MIROPRINT – dealer panel */
+/* OmniPrint by mirotech – dealer panel */
 (() => {
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
@@ -46,8 +46,9 @@ const ICONS = {
   file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6', mobile: 'M5 2h14v20H5zM12 18h.01', mail: 'M4 4h16v16H4zM22 6l-10 7L2 6',
 };
 const I = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name] || ''}"/></svg>`;
-const LOGO_ICON = (size = 40, bg = '#FFFFFF', fg = '#13294B') => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="${bg}"/><rect x="12" y="7" width="16" height="9" rx="1.5" fill="${fg}"/><rect x="7" y="14" width="26" height="13" rx="3" fill="${fg}"/><rect x="12" y="23" width="16" height="10" rx="1.5" fill="${bg}" stroke="${fg}" stroke-width="2"/><circle cx="28.5" cy="18.5" r="2.2" fill="#F2A900"/></svg>`;
-const WORDMARK = (color = '#13294B', size = 19) => `<span class="wm" dir="ltr" style="font-size:${size}px;color:${color}">MIRO<span>PRINT</span></span>`;
+const LOGO_ICON = (size = 40, bg = '#FFFFFF', fg = '#13294B') => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="${bg}"/><rect x="12" y="7" width="16" height="9" rx="1.5" fill="${fg}"/><rect x="7" y="14" width="26" height="13" rx="3" fill="${fg}"/><rect x="12" y="23" width="16" height="10" rx="1.5" fill="${bg}" stroke="${fg}" stroke-width="2"/><circle cx="28.5" cy="18.5" r="2.2" fill="#F7801A"/></svg>`;
+// OmniPrint wordmark: "Omni" blue, "Print" orange. On dark backgrounds the blue is lighter for contrast.
+const WORDMARK = (color = '#13294B', size = 19) => `<span class="wm${/^#(fff|ffffff|c9d3e3)$/i.test(color) ? ' dk' : ''}" dir="ltr" style="font-size:${size}px"><span class="o">Omni</span><span class="p">Print</span></span>`;
 
 let ME = null;
 let DEALERS = [];
@@ -154,7 +155,7 @@ function shell(active) {
       <aside class="side" id="side">
         ${ME.dealer && ME.dealer.has_logo
           ? `<div class="brand dl"><div class="dlogo"><img src="/logo/${ME.dealer.id}?v=${ME.dealer.logo_ver || 0}" alt="${esc(ME.dealer.company)}"></div><div class="pw" dir="ltr">${LOGO_ICON(16)}${WORDMARK('#C9D3E3', 11)}</div></div>`
-          : `<div class="brand">${LOGO_ICON(40)}<div>${WORDMARK('#FFFFFF', 19)}<small dir="ltr">by Mirotech</small></div></div>`}
+          : `<div class="brand">${LOGO_ICON(40)}<div>${WORDMARK('#FFFFFF', 19)}<small dir="ltr">by mirotech</small></div></div>`}
         ${isSuper ? `<div style="padding:0 6px 12px"><select id="dsel" style="background:#1C3866;color:#fff;border-color:#2C4C80">
           <option value="">כל המשכירים</option>${DEALERS.map((d) => `<option value="${d.id}" ${String(d.id) === curDealer ? 'selected' : ''}>${esc(d.company)}</option>`).join('')}</select></div>` : ''}
         <nav class="nav">
@@ -207,8 +208,8 @@ async function refreshCallsBadge() {
     b.textContent = calls.length;
   } catch {}
 }
-function top(title, actions = '') {
-  return `<div class="top"><h1>${title}</h1><div class="btns">${actions}</div></div>`;
+function top(title, actions = '', mode = '') {
+  return `<div class="top${mode ? ' ' + mode : ''}"><h1>${title}</h1><div class="btns">${actions}</div></div>`;
 }
 
 function renderExpired(lic) {
@@ -350,7 +351,7 @@ function printPdf(title, header, rows, subtitle = '') {
     <h1>${esc(title)}</h1><div class="s">${esc(subtitle)} · הופק ${new Date().toLocaleString('he-IL')}</div>
     <table><thead><tr>${header.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
     ${rows.map((r) => `<tr>${r.map((v) => `<td>${esc(typeof v === 'number' ? v.toLocaleString('he-IL') : v ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>
-    <div class="f">MIROPRINT by Mirotech · מערכת קריאת מונים</div></body></html>`);
+    <div class="f">OmniPrint by mirotech · מערכת קריאת מונים</div></body></html>`);
   w.document.close();
   setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 400);
 }
@@ -361,7 +362,7 @@ function printQrSticker(customer, link) {
   const phone = ME.dealer && ME.dealer.phone ? ME.dealer.phone : '';
   const company = ME.dealer ? ME.dealer.company : '';
   const one = `<div class="st"><div class="h">תקלה במכונה?</div><div class="s">סרקו את הקוד לפתיחת קריאת שירות</div>${qrSvg(link, 5)}<div class="c">${esc(customer)}</div>
-    <div class="f">${esc(company)}${phone ? ' · <span dir="ltr">' + esc(phone) + '</span>' : ''}</div><div class="b" dir="ltr">MIRO<span>PRINT</span></div></div>`;
+    <div class="f">${esc(company)}${phone ? ' · <span dir="ltr">' + esc(phone) + '</span>' : ''}</div><div class="b" dir="ltr">Omni<span>Print</span></div></div>`;
   w.document.write(`<!doctype html><html dir="rtl" lang="he"><head><meta charset="utf-8"><title>מדבקת QR – ${esc(customer)}</title><style>
     body{font-family:Heebo,Arial,sans-serif;margin:10mm;color:#0F1B2D}.g{display:grid;grid-template-columns:1fr 1fr;gap:8mm}
     .st{border:2px solid #13294B;border-radius:6mm;padding:6mm;text-align:center;page-break-inside:avoid}.st svg{width:48mm;height:48mm}
@@ -374,7 +375,7 @@ function printQrSticker(customer, link) {
 
 // ---------- auth pages ----------
 function authPage(inner) {
-  $('#app').innerHTML = `<div class="auth"><div class="logo">${LOGO_ICON(48, '#13294B', '#FFFFFF')}<div>${WORDMARK('#13294B', 30)}<small dir="ltr">by Mirotech</small></div></div><div class="card">${inner}</div></div>`;
+  $('#app').innerHTML = `<div class="auth"><div class="logo">${LOGO_ICON(48, '#13294B', '#FFFFFF')}<div>${WORDMARK('#13294B', 30)}<small dir="ltr">by mirotech</small></div></div><div class="card">${inner}</div></div>`;
 }
 on(/^\/login$/, (m, q) => {
   authPage(`<h1>כניסה למערכת</h1><p class="muted">קריאת מונים ומעקב מדפסות</p>
@@ -526,8 +527,8 @@ on(/^\/customers\/(\d+)$/, async (m, q, main) => {
   const visible = d.devices.filter((x) => !x.hidden);
   const lastReadTs = d.reads.length ? d.reads[0].ts : null;
   const lastBatch = d.reads.filter((r) => r.ts === lastReadTs);
-  main.innerHTML = top(esc(c.name), `${canEdit ? '<button class="btn sec" id="edit">עריכה</button>' : ''}<button class="btn sec" id="qrcall">QR לקריאת שירות</button><button class="btn" id="read">${I('reads', 16)} קריאת מונה עכשיו</button>`) + `
-    <div class="muted" style="margin:-10px 0 16px">${[c.contact, c.phone, c.email, c.address].filter(Boolean).map(esc).join(' · ')}</div>
+  main.innerHTML = top(esc(c.name), `${canEdit ? '<button class="btn sec" id="edit">עריכה</button>' : ''}<button class="btn sec" id="qrcall">QR לקריאת שירות</button><button class="btn" id="read">${I('reads', 16)} קרא מונה</button>`, 'center') + `
+    <div class="muted sub-c">${[c.contact, c.phone, c.email, c.address].filter(Boolean).map(esc).join(' · ')}</div>
     <div class="card"><h2>תוכנות קריאת מונים<span class="sp"></span>${canEdit ? '<button class="btn sm" id="newc">+ תוכנה מחוברת לענן</button><button class="btn sm sec" id="newo">+ גרסת אופליין</button>' : ''}</h2>
       ${d.agents.length ? `<div class="tw"><table><thead><tr><th>סוג</th><th>מצב</th><th>מחשב</th><th>גרסה</th><th>נוצר</th><th>קישור להתקנה</th></tr></thead><tbody>
       ${d.agents.map((a) => `<tr style="${a.revoked ? 'opacity:.45' : ''}"><td>${a.mode === 'offline' ? 'אופליין' : 'ענן'}${a.label ? ` · ${esc(a.label)}` : ''}</td><td>${a.revoked ? '<span class="tag">בוטל</span>' : agentDot(a)}</td>
@@ -624,7 +625,7 @@ function devicesTable(list, withCustomer = true) {
       <td>${tonerMini(d.supplies, ME.dealer ? ME.dealer.toner_threshold : 15)}</td><td>${devStatus(d)}</td><td class="small">${ago(d.last_seen)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function readsTable(list, withCustomer = true) {
-  if (!list.length) return '<div class="empty">עדיין אין קריאות מונה. לחץ "קריאת מונה עכשיו" כדי לשמור קריאה.</div>';
+  if (!list.length) return '<div class="empty">עדיין אין קריאות מונה. לחץ "קרא מונה" כדי לשמור קריאה.</div>';
   const canDel = ME.user.role !== 'tech';
   return `<div class="tw"><table><thead><tr><th>תאריך</th>${withCustomer ? '<th>לקוח</th>' : ''}<th>מכשיר</th><th class="num">מונה כולל</th><th class="num">ש"ל</th><th class="num">צבע</th><th class="num">A3</th><th class="num">+ כולל</th><th class="num">+ ש"ל</th><th class="num">+ צבע</th><th class="num">+ A3</th><th>הערה</th>${canDel ? '<th></th>' : ''}</tr></thead><tbody>
   ${list.map((r) => `<tr><td class="small">${dt(r.ts)}</td>${withCustomer ? `<td><a href="#/customers/${r.customer_id}">${esc(r.customer)}</a></td>` : ''}<td>${esc(r.label || r.model || r.serial)}</td>
@@ -944,7 +945,7 @@ on(/^\/settings$/, async (m, q, main) => {
       <p class="small muted">התקן את המערכת כאפליקציה: באנדרואיד – תפריט כרום ← "התקן אפליקציה". באייפון – ספארי ← שתף ← "הוסף למסך הבית". אחר כך לחץ כאן מתוך האפליקציה:</p>
       <div class="btns"><button class="btn" id="push">הפעל התרעות במכשיר הזה</button><button class="btn sec" id="ptest">שלח התרעת בדיקה</button></div></div>
     ${d && isDealer ? `<div class="card"><h2>לוגו העסק</h2>
-      <p class="small muted">הלוגו שלך יוצג בראש התפריט במקום MIROPRINT, ו-MIROPRINT יוצג בקטן מתחתיו. מומלץ לוגו רחב על רקע שקוף (PNG).</p>
+      <p class="small muted">הלוגו שלך יוצג בראש התפריט במקום OmniPrint, ו-OmniPrint יוצג בקטן מתחתיו. מומלץ לוגו רחב על רקע שקוף (PNG).</p>
       <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
         <div class="logo-prev">${d.has_logo ? `<img src="/logo/${d.id}?v=${d.logo_ver || 0}" alt="לוגו">` : '<span class="muted small">אין לוגו</span>'}</div>
         <label class="btn sec" style="cursor:pointer">העלאת לוגו<input type="file" id="logofile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
@@ -1104,7 +1105,7 @@ on(/^\/admin\/settings$/, async (m, q, main) => {
       <div class="row">${inp('smtp_host', 'שרת', 'text', 'smtp.gmail.com')}${inp('smtp_port', 'פורט', 'number', '465')}
       <div class="f"><label>אבטחה</label><select name="smtp_secure"><option value="ssl" ${s.smtp_secure === 'ssl' || !s.smtp_secure ? 'selected' : ''}>SSL (465)</option><option value="starttls" ${s.smtp_secure === 'starttls' ? 'selected' : ''}>STARTTLS (587)</option></select></div></div>
       <div class="row">${inp('smtp_user', 'שם משתמש')}${s.smtp_pass_env ? '<div class="f"><label>סיסמה</label><div class="tag ok" style="margin-top:8px">מוגדרת כ-Secret ב-Cloudflare (SMTP_PASS)</div></div>' : inp('smtp_pass', 'סיסמה (נשמרת מוצפנת)', 'password')}</div>
-      <div class="row">${inp('smtp_from', 'כתובת שולח', 'email', 'mirotechsol@gmail.com')}${inp('smtp_from_name', 'שם שולח', 'text', 'MIROPRINT')}</div>
+      <div class="row">${inp('smtp_from', 'כתובת שולח', 'email', 'mirotechsol@gmail.com')}${inp('smtp_from_name', 'שם שולח', 'text', 'OmniPrint')}</div>
       <div class="row"><div class="f"><label>שליחת מייל בדיקה אל</label><input id="tto" type="email" value="${esc(ME.user.email)}"></div><div style="flex:0"><button type="button" class="btn sec" id="test">שמור ושלח בדיקה</button></div></div></div>
     <div class="card"><h2>${I('billing')} סליקה – Grow</h2><p class="small muted">את userId ו-pageCode מקבלים מ-Grow לאחר פתיחת גישת API. לחיוב חודשי מתחדש נדרש pageCode ייעודי להוראת קבע.</p>
       <div class="row"><div class="f"><label>סביבה</label><select name="grow_env"><option value="sandbox" ${s.grow_env !== 'production' ? 'selected' : ''}>בדיקות (Sandbox)</option><option value="production" ${s.grow_env === 'production' ? 'selected' : ''}>אמיתית (Production)</option></select></div>${inp('grow_user_id', 'userId')}${inp('grow_api_key', 'apiKey (אם נדרש)', 'password')}</div>

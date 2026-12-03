@@ -37,6 +37,8 @@ namespace MirotechMeter
         public List<string> AltServers = new List<string>();
         /// <summary>Serial numbers the customer marked as private – not read and not sent.</summary>
         public List<string> Excluded = new List<string>();
+        /// <summary>Install new versions automatically at 00:00.</summary>
+        public bool AutoUpdate = true;
 
         [JsonIgnore] public bool Offline => Token.StartsWith("O");
         [JsonIgnore] public bool Valid => Token.Length == 25 && (Token[0] == 'C' || Token[0] == 'O');
@@ -63,6 +65,10 @@ namespace MirotechMeter
         public string DealerEmail = "";
         public string ReportUrl = "";
         public string Error = "";
+        public string LatestVersion = "";
+        public string UpdateUrl = "";
+        public string UpdateStatus = "";
+        public long LastUpdateTry;
         public string Busy = "";   // "discover" | "poll" | "" – shown as a spinner in the window
         public long BusySince;
         public int Queued;

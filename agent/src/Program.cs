@@ -14,7 +14,7 @@ namespace MirotechMeter
         {
             var a = args.Select(x => x.ToLowerInvariant()).ToArray();
 
-            // run as Windows service (installed by setup with: MirotechMeter.exe --service)
+            // run as Windows service (installed by setup with: OmniPrint.exe --service)
             if (a.Contains("--service"))
             {
                 ServiceBase.Run(new MeterService());

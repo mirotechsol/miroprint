@@ -82,6 +82,42 @@ namespace UsbProbe
                 }
             }
             catch (Exception ex) { Diag.Add("registry error: " + ex.Message); }
+            return ScanAllClasses(list);
+        }
+
+        /// <summary>
+        /// Third way: find every device interface (any GUID) registered for devices served by usbprint.sys.
+        /// Some Windows builds / drivers register the printer under a different interface class.
+        /// </summary>
+        static List<UsbPrinterInfo> ScanAllClasses(List<UsbPrinterInfo> list)
+        {
+            var ids = new List<string>();
+            try
+            {
+                using (var q = new System.Management.ManagementObjectSearcher("SELECT DeviceID FROM Win32_PnPEntity WHERE Service='usbprint'"))
+                    foreach (System.Management.ManagementObject o in q.Get()) ids.Add(o["DeviceID"].ToString().Replace('\\', '#'));
+            }
+            catch (Exception ex) { Diag.Add("wmi usbprint: " + ex.Message); }
+            Diag.Add("usbprint devices: " + (ids.Count == 0 ? "none" : string.Join(" , ", ids)));
+            if (ids.Count == 0) return list;
+            try
+            {
+                using (var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\DeviceClasses"))
+                    foreach (var guid in root.GetSubKeyNames())
+                        using (var gk = root.OpenSubKey(guid))
+                        {
+                            if (gk == null) continue;
+                            foreach (var sub in gk.GetSubKeyNames())
+                            {
+                                if (!ids.Exists(id => sub.IndexOf(id, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                                var path = @"\\?\" + sub.Substring(4);
+                                Diag.Add($"interface {guid}: {path}");
+                                if (!list.Exists(x => string.Equals(x.DevicePath, path, StringComparison.OrdinalIgnoreCase)))
+                                    list.Add(new UsbPrinterInfo { DevicePath = path, Description = "(interface " + guid + ")" });
+                            }
+                        }
+            }
+            catch (Exception ex) { Diag.Add("class scan error: " + ex.Message); }
             return list;
         }
 

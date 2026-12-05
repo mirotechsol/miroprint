@@ -8,7 +8,7 @@
     <AssemblyName>OmniPrint_USB_Probe</AssemblyName>
     <RootNamespace>UsbProbe</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Company>mirotech</Company>
     <Product>OmniPrint USB Probe</Product>
     <AssemblyTitle>OmniPrint USB Probe</AssemblyTitle>

@@ -63,7 +63,7 @@ namespace UsbProbe
             {
                 using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f8754f72}"))
                 {
-                    if (k == null) { Diag.Add("registry: no USBPRINT interface class key"); return list; }
+                    if (k == null) { Diag.Add("registry: no USBPRINT interface class key"); return ScanAllClasses(list); }
                     foreach (var sub in k.GetSubKeyNames())
                     {
                         // "##?#USB#VID_04F9&PID_0123#SERIAL#{guid}" → "\\?\USB#VID_04F9&PID_0123#SERIAL#{guid}"

@@ -52,7 +52,7 @@ namespace UsbProbe
             var sb = new StringBuilder();
             void L(string s = "") { sb.AppendLine(s); progress(s); }
 
-            L("OmniPrint · USB printer probe v0.3 · by mirotech");
+            L("OmniPrint · USB printer probe v0.4 · by mirotech");
             L($"Computer: {Environment.MachineName}   Windows: {Environment.OSVersion}   64-bit: {Environment.Is64BitOperatingSystem}");
             L($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}   Force PJL: {forcePjl}");
             L(new string('=', 70));

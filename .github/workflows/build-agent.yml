@@ -27,7 +27,7 @@ jobs:
       - name: Version
         shell: pwsh
         run: |
-          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { ([xml](Get-Content agent/MirotechMeter.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          $v = if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF_NAME -match '(\d+\.\d+\.\d+)') { $Matches[1] } else { ([xml](Get-Content agent/MirotechMeter.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
           "APP_VER=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Build agent (.NET Framework 4.8)

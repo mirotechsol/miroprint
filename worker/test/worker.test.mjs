@@ -1975,7 +1975,7 @@ async function adminApi(req, env, path, url, user, origin, areq) {
 async function latestRelease(env) {
   const s = await getSettings(env);
   const m = String(s.installer_url || '').match(/github\.com\/([\w.-]+)\/([\w.-]+)\/releases/);
-  const fresh = num(s.latest_checked) && now() - num(s.latest_checked) < 1800;
+  const fresh = num(s.latest_checked) && now() - num(s.latest_checked) < 300;   // 5 min: a new release reaches downloads quickly
   if (m && !fresh) {
     try {
       // private repository: set a read-only GITHUB_TOKEN secret (fine-grained, Contents: read) in the Worker

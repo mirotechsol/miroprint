@@ -24,25 +24,28 @@ namespace UsbProbe
         const uint IOCTL_USBPRINT_GET_LPT_STATUS = 0x220030, IOCTL_USBPRINT_GET_1284_ID = 0x220034;
         readonly SafeFileHandle h;
 
+        public static List<string> Diag = new List<string>();
+
         public static List<UsbPrinterInfo> Enumerate()
         {
             var list = new List<UsbPrinterInfo>();
+            Diag.Clear();
             var g = GUID_DEVINTERFACE_USBPRINT;
             IntPtr set = SetupDiGetClassDevs(ref g, IntPtr.Zero, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-            if (set == IntPtr.Zero || set == new IntPtr(-1)) return list;
+            if (set == IntPtr.Zero || set == new IntPtr(-1)) { Diag.Add("SetupDiGetClassDevs failed: " + Marshal.GetLastWin32Error()); return FromRegistry(list); }
             try
             {
                 for (uint i = 0; ; i++)
                 {
                     var did = new SP_DEVICE_INTERFACE_DATA { cbSize = Marshal.SizeOf(typeof(SP_DEVICE_INTERFACE_DATA)) };
-                    if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, i, ref did)) break;
+                    if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, i, ref did)) { Diag.Add($"SetupAPI: {i} interface(s), stop code {Marshal.GetLastWin32Error()}"); break; }
                     SetupDiGetDeviceInterfaceDetail(set, ref did, IntPtr.Zero, 0, out int need, IntPtr.Zero);
                     IntPtr buf = Marshal.AllocHGlobal(need);
                     try
                     {
                         Marshal.WriteInt32(buf, IntPtr.Size == 8 ? 8 : 6);   // cbSize of SP_DEVICE_INTERFACE_DETAIL_DATA_W
                         var dev = new SP_DEVINFO_DATA { cbSize = Marshal.SizeOf(typeof(SP_DEVINFO_DATA)) };
-                        if (!SetupDiGetDeviceInterfaceDetail(set, ref did, buf, need, out need, ref dev)) continue;
+                        if (!SetupDiGetDeviceInterfaceDetail(set, ref did, buf, need, out need, ref dev)) { Diag.Add($"detail #{i} failed: {Marshal.GetLastWin32Error()} (need={need}, ptr={IntPtr.Size})"); continue; }
                         var path = Marshal.PtrToStringUni(new IntPtr(buf.ToInt64() + 4));
                         list.Add(new UsbPrinterInfo { DevicePath = path, Description = Prop(set, ref dev, 0x0C /* FRIENDLYNAME */) ?? Prop(set, ref dev, 0x00 /* DEVICEDESC */) ?? "" });
                     }
@@ -50,6 +53,35 @@ namespace UsbProbe
                 }
             }
             finally { SetupDiDestroyDeviceInfoList(set); }
+            return FromRegistry(list);
+        }
+
+        /// <summary>Second way: the device-interface registry keys usbprint.sys creates (also lists unplugged ones).</summary>
+        static List<UsbPrinterInfo> FromRegistry(List<UsbPrinterInfo> list)
+        {
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f8754f72}"))
+                {
+                    if (k == null) { Diag.Add("registry: no USBPRINT interface class key"); return list; }
+                    foreach (var sub in k.GetSubKeyNames())
+                    {
+                        // "##?#USB#VID_04F9&PID_0123#SERIAL#{guid}" → "\\?\USB#VID_04F9&PID_0123#SERIAL#{guid}"
+                        var path = @"\\?\" + sub.Substring(4);
+                        string port = null, linked = null;
+                        try
+                        {
+                            using (var dp = k.OpenSubKey(sub + @"\#\Device Parameters")) port = dp?.GetValue("Port Description") + " " + dp?.GetValue("Port Number");
+                            using (var ctl = k.OpenSubKey(sub + @"\#\Control")) linked = ctl?.GetValue("Linked")?.ToString();
+                        }
+                        catch { }
+                        Diag.Add($"registry: {sub}  port=[{port?.Trim()}]  linked(present)={linked ?? "no"}");
+                        if (!list.Exists(x => string.Equals(x.DevicePath, path, StringComparison.OrdinalIgnoreCase)))
+                            list.Add(new UsbPrinterInfo { DevicePath = path, Description = "(from registry) " + (port ?? "").Trim() });
+                    }
+                }
+            }
+            catch (Exception ex) { Diag.Add("registry error: " + ex.Message); }
             return list;
         }
 

@@ -52,7 +52,7 @@ namespace UsbProbe
             var sb = new StringBuilder();
             void L(string s = "") { sb.AppendLine(s); progress(s); }
 
-            L("OmniPrint · USB printer probe v0.1 · by mirotech");
+            L("OmniPrint · USB printer probe v0.2 · by mirotech");
             L($"Computer: {Environment.MachineName}   Windows: {Environment.OSVersion}   64-bit: {Environment.Is64BitOperatingSystem}");
             L($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}   Force PJL: {forcePjl}");
             L(new string('=', 70));
@@ -91,7 +91,15 @@ namespace UsbProbe
             List<UsbPrinterInfo> devs;
             try { devs = UsbPrinter.Enumerate(); }
             catch (Exception ex) { L("  enumerate error: " + ex.Message); devs = new List<UsbPrinterInfo>(); }
+            foreach (var dg in UsbPrinter.Diag) L("  diag: " + dg);
             if (devs.Count == 0) L("  No USB printer device found. Is the printer on and connected by USB?");
+            try
+            {
+                using (var s = new ManagementObjectSearcher("SELECT Name, DeviceID, Service, Status, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Service='usbprint' OR PNPClass='Printer' OR Service='usbccgp'"))
+                    foreach (ManagementObject p in s.Get())
+                        L($"  pnp: {p["Name"]}  |  service: {p["Service"]}  |  status: {p["Status"]} err={p["ConfigManagerErrorCode"]}  |  {p["DeviceID"]}");
+            }
+            catch (Exception ex) { L("  pnp error: " + ex.Message); }
 
             var summary = new List<string>();
             int n = 0;

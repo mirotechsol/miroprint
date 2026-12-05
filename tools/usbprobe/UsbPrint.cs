@@ -20,7 +20,7 @@ namespace UsbProbe
     /// </summary>
     public sealed class UsbPrinter : IDisposable
     {
-        static readonly Guid GUID_DEVINTERFACE_USBPRINT = new Guid("28d78fad-5a12-11d1-ae5b-0000f8754f72");
+        static readonly Guid GUID_DEVINTERFACE_USBPRINT = new Guid("28d78fad-5a12-11d1-ae5b-0000f803a8c2");
         const uint IOCTL_USBPRINT_GET_LPT_STATUS = 0x220030, IOCTL_USBPRINT_GET_1284_ID = 0x220034;
         readonly SafeFileHandle h;
 
@@ -61,7 +61,7 @@ namespace UsbProbe
         {
             try
             {
-                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f8754f72}"))
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f803a8c2}"))
                 {
                     if (k == null) { Diag.Add("registry: no USBPRINT interface class key"); return ScanAllClasses(list); }
                     foreach (var sub in k.GetSubKeyNames())

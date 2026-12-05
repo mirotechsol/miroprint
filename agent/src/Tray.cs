@@ -219,6 +219,13 @@ namespace MirotechMeter
             bool alive = File.Exists(Paths.State) && DateTime.UtcNow - File.GetLastWriteTimeUtc(Paths.State) < TimeSpan.FromMinutes(3);
             if (!cfg.Valid) { light = Light.Red; text = "חסר קוד רישוי"; }
             else if (!alive) { light = Light.Red; text = "שירות הקריאה לא פועל"; }
+            else if (cfg.IsStation)
+            {
+                long fresh = Math.Max(1800, 3L * Math.Max(5, cfg.PollMinutes) * 60);
+                if (Util.Now() - st.LastMainContact < fresh) { light = Light.Green; text = "מחובר לתוכנה הראשית"; }
+                else if (st.CloudOk && Util.Now() - st.LastCloudContact < fresh) { light = Light.Green; text = "נשלח לענן (התוכנה הראשית לא זמינה)"; }
+                else { light = Light.Red; text = "התוכנה הראשית לא נמצאה ברשת"; }
+            }
             else if (cfg.Offline) { light = Light.Blue; text = "גרסה לא מקוונת"; }
             else if (st.Revoked) { light = Light.Red; text = "הרישיון בוטל"; }
             else if (st.CloudOk && Util.Now() - st.LastCloudContact < 900) { light = Light.Green; text = "מחובר לענן"; }
@@ -342,7 +349,7 @@ namespace MirotechMeter
             header.Busy = busy == "discover" ? "סורק את כל הרשת…" : busy == "poll" ? "קורא נתונים מהמדפסות…" : busy == "update" ? "מתעדכן לגרסה חדשה…" : "";
             bUpdate.Spinning = busy == "update"; bUpdate.Enabled = busy != "update";
             bRefresh.Spinning = busy == "poll"; bScan.Spinning = busy == "discover";
-            bRefresh.Text = busy == "poll" ? "מרענן…" : "רענן מדפסות";
+            bRefresh.Text = busy == "poll" ? "מרענן…" : AgentConfig.Load().IsStation ? "קרא מדפסות USB" : "רענן מדפסות";
             bScan.Text = busy == "discover" ? "סורק רשת…" : "סריקת רשת מלאה";
             bRefresh.Enabled = bScan.Enabled = !on;
             if (on && !spin.Enabled) spin.Start();
@@ -366,15 +373,19 @@ namespace MirotechMeter
             header.Light = light;
             header.StatusText = text;
             header.Error = st.Error != "" && light == Light.Red ? st.Error : "";
-            header.Line1 = cfg.Offline ? "גרסה לא מקוונת – אין לתוכנה תקשורת לאינטרנט. להעברת נתונים: \"ייצא קובץ דוח\"."
+            header.Line1 = cfg.IsStation ? "תחנת USB · מעבירה את מוני מדפסות ה-USB אל: " + (st.MainName != "" ? st.MainName + (st.MainIp != "" ? " (" + st.MainIp + ")" : "") : "מחפשת את התוכנה הראשית ברשת…")
+                : cfg.Offline ? "גרסה לא מקוונת – אין לתוכנה תקשורת לאינטרנט. להעברת נתונים: \"ייצא קובץ דוח\"."
                 : $"לקוח: {(st.Customer == "" ? "—" : st.Customer)}   ·   משכיר: {(st.Dealer == "" ? "—" : st.Dealer)}{(st.DealerPhone != "" ? " (" + st.DealerPhone + ")" : "")}";
-            header.Line2 = $"סריקה אחרונה: {Ui.Ago(st.LastScan)}" + (cfg.Offline ? "" : $"   ·   עדכון ענן: {Ui.Ago(st.LastCloudContact)}" + (st.Queued > 0 ? $"   ·   ממתינים לשליחה: {st.Queued}" : ""));
+            header.Line2 = cfg.IsStation ? $"קריאה אחרונה: {Ui.Ago(st.LastScan)}   ·   העברה אחרונה: {Ui.Ago(st.LastMainContact)}" : $"סריקה אחרונה: {Ui.Ago(st.LastScan)}" + (cfg.Offline ? "" : $"   ·   עדכון ענן: {Ui.Ago(st.LastCloudContact)}" + (st.Queued > 0 ? $"   ·   ממתינים לשליחה: {st.Queued}" : ""));
             header.Invalidate();
-            bEmail.Visible = !cfg.Offline;
+            bEmail.Visible = !cfg.Offline && !cfg.IsStation;
+            bScan.Visible = !cfg.IsStation;
+            if (!bRefresh.Spinning) bRefresh.Text = cfg.IsStation ? "קרא מדפסות USB" : "רענן מדפסות";
             bool upd = !cfg.Offline && Updater.IsNewer(st.LatestVersion) && st.UpdateUrl != "";
             if (upd) { var t = "עדכן עכשיו לגרסה " + st.LatestVersion; if (bUpdate.Text != t && (st.Busy ?? "") != "update") bUpdate.Text = t; }
             bUpdate.Visible = upd || (st.Busy ?? "") == "update";
-            if (iQr.Hidden == QrForm.Available() || iDiag.Hidden != cfg.Offline) { iQr.Hidden = !QrForm.Available(); iDiag.Hidden = cfg.Offline; header.PerformLayout(); }
+            bool qrOn = QrForm.Available() && !cfg.IsStation, diagOn = !cfg.Offline && !cfg.IsStation;
+            if (iQr.Hidden == qrOn || iDiag.Hidden == diagOn) { iQr.Hidden = !qrOn; iDiag.Hidden = !diagOn; header.PerformLayout(); }
 
             var json = JsonConvert.SerializeObject(st.Devices) + string.Join(",", cfg.Excluded ?? new List<string>());
             if (json == lastJson) return;
@@ -912,7 +923,7 @@ namespace MirotechMeter
             var cfg = AgentConfig.Load();
             Text = "הגדרות"; RightToLeft = RightToLeft.Yes; RightToLeftLayout = true; Font = Ui.Body;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(470, 362);
+            ClientSize = new Size(520, 424);
             var y = 16;
             Label L(string t) { var l = new Label { Text = t, AutoSize = true, Location = new Point(16, y) }; Controls.Add(l); y += 26; return l; }
             TextBox T(string v, bool pass = false) { var t = new TextBox { Text = v, Width = 430, Location = new Point(16, y), UseSystemPasswordChar = pass, RightToLeft = RightToLeft.No }; Controls.Add(t); y += 34; return t; }
@@ -925,9 +936,13 @@ namespace MirotechMeter
             var tUser = new TextBox { Text = cfg.ProxyUser, Width = 210, Location = new Point(236, y), RightToLeft = RightToLeft.No }; Controls.Add(tUser);
             var tPass = new TextBox { Text = cfg.ProxyPass, Width = 210, Location = new Point(16, y), UseSystemPasswordChar = true, RightToLeft = RightToLeft.No }; Controls.Add(tPass); y += 40;
             var chkUpd = new CheckBox { Text = "עדכון גרסה אוטומטי בחצות (00:00)", AutoSize = true, Checked = cfg.AutoUpdate, Location = new Point(16, y), Visible = !cfg.Offline }; Controls.Add(chkUpd); y += 30;
+            var chkStation = new CheckBox { Text = "תחנת USB – מעבירה רק מדפסות USB של המחשב הזה לתוכנה הראשית ברשת", AutoSize = true, Checked = cfg.IsStation, Location = new Point(16, y) }; Controls.Add(chkStation); y += 28;
+            var lMain = new Label { Text = "כתובת התוכנה הראשית (ריק = איתור אוטומטי):", AutoSize = true, Location = new Point(36, y), Enabled = cfg.IsStation }; Controls.Add(lMain);
+            var tMain = new TextBox { Text = cfg.MainHost, Width = 150, Location = new Point(346, y - 3), RightToLeft = RightToLeft.No, Enabled = cfg.IsStation }; Controls.Add(tMain); y += 32;
+            chkStation.CheckedChanged += (s, e) => { lMain.Enabled = tMain.Enabled = chkStation.Checked; };
             var info = new Label { Text = $"שרת: {cfg.Server}\nקוד: {(cfg.Token.Length > 6 ? cfg.Token.Substring(0, 6) + "…" : "—")}", AutoSize = true, ForeColor = Color.Gray, Location = new Point(16, y) }; Controls.Add(info);
-            var ok = new Button { Text = "שמירה", Width = 100, Height = 32, Location = new Point(346, 318), DialogResult = DialogResult.OK };
-            var cancel = new Button { Text = "ביטול", Width = 100, Height = 32, Location = new Point(236, 318), DialogResult = DialogResult.Cancel };
+            var ok = new Button { Text = "שמירה", Width = 100, Height = 32, Location = new Point(396, 380), DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "ביטול", Width = 100, Height = 32, Location = new Point(286, 380), DialogResult = DialogResult.Cancel };
             Controls.Add(ok); Controls.Add(cancel); AcceptButton = ok; CancelButton = cancel;
             ok.Click += (s, e) =>
             {
@@ -937,6 +952,8 @@ namespace MirotechMeter
                     c.Proxy = rNone.Checked ? "none" : rMan.Checked ? tProxy.Text.Trim() : "";
                     c.ProxyUser = tUser.Text.Trim(); c.ProxyPass = tPass.Text;
                     c.AutoUpdate = chkUpd.Checked;
+                    c.Role = chkStation.Checked ? "usb" : "main";
+                    c.MainHost = tMain.Text.Trim();
                     c.Save();
                     Ui.SendCommand("upload");
                 }

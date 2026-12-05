@@ -42,6 +42,7 @@ Name: "he"; MessagesFile: "compiler:Languages\Hebrew.isl"
 
 [Tasks]
 Name: "pintray"; Description: "הצג את האייקון תמיד ליד השעון (מומלץ)"
+Name: "usbstation"; Description: "תחנת USB בלבד – מחשב שמחוברת אליו מדפסת בכבל USB, ומעביר את המונים לתוכנה הראשית ברשת"; Flags: unchecked
 
 [Dirs]
 Name: "{commonappdata}\MirotechMeter"; Permissions: users-modify
@@ -66,6 +67,7 @@ Filename: "{app}\OmniPrint.exe"; Parameters: "--show"; Description: "פתח את
 Filename: "{sys}\sc.exe"; Parameters: "stop OmniPrint"; Flags: runhidden; RunOnceId: "StopSvc"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM OmniPrint.exe"; Flags: runhidden; RunOnceId: "KillTray"
 Filename: "{sys}\sc.exe"; Parameters: "delete OmniPrint"; Flags: runhidden; RunOnceId: "DelSvc"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""OmniPrint LAN"""; Flags: runhidden; RunOnceId: "DelFw"
 
 [InstallDelete]
 ; files of the previous name (MIROPRINT / MirotechMeter)
@@ -162,6 +164,11 @@ begin
     exe := ExpandConstant('{app}\OmniPrint.exe');
     if Token <> '' then
       Exec(exe, '--configure ' + Token + ' {#ServerUrl}', '', SW_HIDE, ewWaitUntilTerminated, rc);
+    if WizardIsTaskSelected('usbstation') then
+      Exec(exe, '--set-role usb', '', SW_HIDE, ewWaitUntilTerminated, rc);
+    // LAN link between USB stations and the main PC – local subnet only
+    Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="OmniPrint LAN"', '', SW_HIDE, ewWaitUntilTerminated, rc);
+    Exec(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall add rule name="OmniPrint LAN" dir=in action=allow program="' + exe + '" enable=yes profile=any remoteip=localsubnet', '', SW_HIDE, ewWaitUntilTerminated, rc);
     if Sc('create OmniPrint binPath= "\"' + exe + '\" --service" start= auto DisplayName= "OmniPrint"') <> 0 then
       Sc('config OmniPrint binPath= "\"' + exe + '\" --service" start= auto DisplayName= "OmniPrint"');
     Sc('description OmniPrint "OmniPrint - printer meter reading (SNMP)"');

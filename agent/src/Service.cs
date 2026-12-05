@@ -36,7 +36,9 @@ namespace MirotechMeter
         AgentConfig cfg;
         List<Profile> profiles = new List<Profile>();
         string profilesVersion = "";
-        long nextPoll, nextDiscovery, nextHeartbeat, nextProfiles, nextHello;
+        long nextPoll, nextDiscovery, nextHeartbeat, nextProfiles, nextHello, nextSend, stationSince;
+        Lan.Server lan;
+        bool sendPending;
 
         public Engine(WaitHandle stop) { this.stop = stop; }
 
@@ -83,6 +85,16 @@ namespace MirotechMeter
             state.Mode = cfg.Offline ? "offline" : "cloud";
             long now = Util.Now();
             var cmds = ReadCommands();
+
+            // main PC listens for USB stations of the same licence
+            if (!cfg.IsStation && lan == null)
+            {
+                lan = new Lan.Server(() => cfg.Token, () => new JObject { ["latest_version"] = state.LatestVersion, ["update_url"] = state.UpdateUrl });
+                lan.Start();
+            }
+            else if (cfg.IsStation && lan != null) { lan.Dispose(); lan = null; }
+            if (lan != null) TakeStationReports(now);
+            if (cfg.IsStation) { StationTick(now, cmds); UpdateTick(now, cmds); SaveIfChanged(); return; }
 
             if (!cfg.Offline && !state.Revoked && now >= nextHello)
             {
@@ -133,7 +145,23 @@ namespace MirotechMeter
                 else CloudCall(c => ApplyServerConfig(c.Post("api/agent/heartbeat", new { version = Util.Version })));
                 nextHeartbeat = now + 300;
             }
-            // updates: "update now" from the window, or automatically at 00:00 (local time)
+            UpdateTick(now, cmds);
+            if (cmds.Contains("email") && !cfg.Offline)
+            {
+                CloudCall(c =>
+                {
+                    var p = File.Exists(Paths.LastPayload) ? File.ReadAllText(Paths.LastPayload) : "{}";
+                    var r = c.Post("api/agent/email-report", p);
+                    WriteResult("email", "ok:" + (string)r["to"]);
+                }, err => WriteResult("email", "error:" + err));
+            }
+            state.Queued = cfg.Offline ? 0 : Cloud.QueueCount();
+            SaveIfChanged();
+        }
+
+        /// <summary>Updates: "update now" from the window, or automatically at 00:00 (local time).</summary>
+        void UpdateTick(long now, HashSet<string> cmds)
+        {
             if (!cfg.Offline && !state.Revoked && Updater.IsNewer(state.LatestVersion) && state.UpdateUrl != "")
             {
                 bool manual = cmds.Contains("update");
@@ -146,17 +174,77 @@ namespace MirotechMeter
                     catch (Exception ex) { state.Busy = ""; state.UpdateStatus = "העדכון נכשל: " + ex.Message; Log.Write("update: " + ex); state.Save(); }
                 }
             }
-            if (cmds.Contains("email") && !cfg.Offline)
+        }
+
+        // ---------- USB stations ----------
+        /// <summary>Main PC: keep the newest report of each station (persisted in state).</summary>
+        void TakeStationReports(long now)
+        {
+            bool got = false;
+            while (lan.Inbox.TryDequeue(out var r))
             {
-                CloudCall(c =>
-                {
-                    var p = File.Exists(Paths.LastPayload) ? File.ReadAllText(Paths.LastPayload) : "{}";
-                    var r = c.Post("api/agent/email-report", p);
-                    WriteResult("email", "ok:" + (string)r["to"]);
-                }, err => WriteResult("email", "error:" + err));
+                state.Stations.RemoveAll(x => string.Equals(x.host, r.host, StringComparison.OrdinalIgnoreCase));
+                r.ts = now;
+                state.Stations.Add(r);
+                got = true;
+                Log.Write($"lan: station {r.host} ({r.ip}) – {r.devices.Count} USB printer(s)");
             }
-            state.Queued = cfg.Offline ? 0 : Cloud.QueueCount();
-            SaveIfChanged();
+            state.Stations.RemoveAll(x => now - x.ts > 14 * 86400);
+            if (got && now < nextPoll - 60) nextPoll = Math.Min(nextPoll, now + 30);   // pass fresh station data on soon
+        }
+
+        /// <summary>USB station: read the USB printers here and hand them to the main PC (cloud as fallback).</summary>
+        void StationTick(long now, HashSet<string> cmds)
+        {
+            if (stationSince == 0) stationSince = now;
+            var excluded = new HashSet<string>(cfg.Excluded ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            if (now >= nextPoll || cmds.Contains("upload") || cmds.Contains("scan"))
+            {
+                SetBusy("poll");
+                try
+                {
+                    var usb = UsbCollector.Collect(state.Devices);
+                    foreach (var d in usb) { d.seen = now; d.excluded = excluded.Contains(d.serial ?? ""); }
+                    var gone = state.Devices.Where(o => o.conn == "usb" && !usb.Any(u => u.serial == o.serial) && now - o.seen < 14 * 86400).ToList();
+                    foreach (var o in gone) o.reachable = false;
+                    state.Devices = usb.Concat(gone).ToList();
+                    state.LastScan = now;
+                }
+                finally { state.Busy = ""; state.Save(); }
+                nextPoll = now + Math.Max(5, cfg.PollMinutes) * 60;
+                sendPending = true; nextSend = 0;
+            }
+            if (!sendPending || now < nextSend) return;
+
+            var report = new StationReport { host = Environment.MachineName, version = Util.Version, ts = now, devices = state.Devices.Where(d => !d.excluded).ToList() };
+            try
+            {
+                string ip = !string.IsNullOrWhiteSpace(cfg.MainHost) ? cfg.MainHost.Trim() : state.MainIp;
+                if (string.IsNullOrEmpty(ip))
+                {
+                    var found = Lan.Discover(cfg.Token);
+                    if (found == null) throw new IOException("התוכנה הראשית לא נמצאה ברשת");
+                    ip = found.Item1; state.MainName = found.Item2;
+                }
+                var ack = Lan.Send(ip, cfg.Token, report);
+                state.MainIp = ip; state.MainName = (string)ack["host"] ?? state.MainName;
+                state.LastMainContact = now; state.Error = ""; sendPending = false;
+                if (!string.IsNullOrEmpty((string)ack["latest_version"])) { state.LatestVersion = (string)ack["latest_version"]; state.UpdateUrl = (string)ack["update_url"] ?? ""; }
+            }
+            catch (Exception ex)
+            {
+                state.MainIp = "";                      // look for it again next time (DHCP may have moved it)
+                state.Error = ex.Message;
+                nextSend = now + 120;
+                Log.Write("station: " + ex.Message);
+                // main PC away for 6 hours → straight to the cloud (if allowed and this PC has internet)
+                if (cfg.CloudFallback && !cfg.Offline && !state.Revoked && now - Math.Max(state.LastMainContact, stationSince) > 6 * 3600)
+                {
+                    var payload = new ReportPayload { ts = now, hostname = Environment.MachineName, version = Util.Version, mode = state.Mode, devices = report.devices, station = true };
+                    CloudCall(c => ApplyServerConfig(c.Post("api/agent/report", payload)));
+                    if (state.CloudOk) { sendPending = false; state.Error = "נשלח ישירות לענן (התוכנה הראשית לא זמינה)"; }
+                }
+            }
         }
 
         void SetBusy(string what)
@@ -344,6 +432,15 @@ namespace MirotechMeter
             });
             results.AddRange(bag);
             long now = Util.Now();
+            // printers on a USB cable: this PC's own + those handed over by USB stations on the LAN
+            try { results.AddRange(UsbCollector.Collect(state.Devices)); } catch (Exception ex) { Log.Write("usb: " + ex.Message); }
+            foreach (var st in state.Stations)
+                foreach (var d in st.devices)
+                {
+                    if (string.IsNullOrEmpty(d.serial)) continue;
+                    if (now - st.ts > 6 * 3600) d.reachable = false;      // station silent for 6h
+                    results.Add(d);
+                }
             // same printer seen on two IPs -> keep one
             results = results.GroupBy(d => d.serial).Select(g => g.First()).ToList();
             foreach (var d in results.Where(r => excluded.Contains(r.serial))) { d.excluded = true; privateDevs.Add(d); }
@@ -355,10 +452,10 @@ namespace MirotechMeter
             var offline = state.Devices.Where(o => !o.excluded && !excluded.Contains(o.serial ?? "") && !results.Any(r => r.serial == o.serial) && now - o.seen < 14 * 86400).ToList();
             foreach (var o in offline) o.reachable = false;
             state.Devices = results.Concat(offline).Concat(privateDevs).ToList();
-            var ipsKeep = new HashSet<string>(state.Devices.Select(d => d.ip).Concat(cfg.ManualIps));
-            state.KnownIps = state.KnownIps.Where(ipsKeep.Contains).ToList();
-            foreach (var d in state.Devices) if (!state.KnownIps.Contains(d.ip)) state.KnownIps.Add(d.ip);
-            results = results.Concat(offline.Select(o => new DeviceData { serial = o.serial, ip = o.ip, mac = o.mac, model = o.model, manufacturer = o.manufacturer, is_color = o.is_color, reachable = false })).ToList();
+            var ipsKeep = new HashSet<string>(state.Devices.Where(d => d.conn != "usb").Select(d => d.ip).Concat(cfg.ManualIps));
+            state.KnownIps = state.KnownIps.Where(ip => ipsKeep.Contains(ip) && IPAddress.TryParse(ip, out _)).ToList();
+            foreach (var d in state.Devices) if (d.conn != "usb" && IPAddress.TryParse(d.ip ?? "", out _) && !state.KnownIps.Contains(d.ip)) state.KnownIps.Add(d.ip);
+            results = results.Concat(offline.Select(o => new DeviceData { serial = o.serial, ip = o.ip, mac = o.mac, model = o.model, manufacturer = o.manufacturer, is_color = o.is_color, reachable = false, conn = o.conn, host = o.host })).ToList();
             state.LastScan = Util.Now();
             var payload = new ReportPayload { ts = Util.Now(), hostname = Environment.MachineName, version = Util.Version, mode = state.Mode, devices = results, excluded = excluded.ToList() };
             Util.WriteAtomic(Paths.LastPayload, JsonConvert.SerializeObject(payload));

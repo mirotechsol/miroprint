@@ -39,6 +39,14 @@ namespace MirotechMeter
         public List<string> Excluded = new List<string>();
         /// <summary>Install new versions automatically at 00:00.</summary>
         public bool AutoUpdate = true;
+        /// <summary>"main" = normal install (network printers + its own USB printers, receives USB stations);
+        /// "usb" = USB station: reads only the USB printers on this PC and hands them to the main PC on the LAN.</summary>
+        public string Role = "main";
+        /// <summary>Optional fixed address of the main PC (when broadcast discovery is blocked).</summary>
+        public string MainHost = "";
+        /// <summary>USB station: send straight to the cloud if the main PC was not reachable for 6 hours.</summary>
+        public bool CloudFallback = true;
+        [JsonIgnore] public bool IsStation => Role == "usb";
 
         [JsonIgnore] public bool Offline => Token.StartsWith("O");
         [JsonIgnore] public bool Valid => Token.Length == 25 && (Token[0] == 'C' || Token[0] == 'O');
@@ -69,6 +77,10 @@ namespace MirotechMeter
         public string UpdateUrl = "";
         public string UpdateStatus = "";
         public long LastUpdateTry;
+        public string MainName = "";
+        public string MainIp = "";
+        public long LastMainContact;
+        public List<StationReport> Stations = new List<StationReport>();
         public string Busy = "";   // "discover" | "poll" | "" – shown as a spinner in the window
         public long BusySince;
         public int Queued;
@@ -118,6 +130,8 @@ namespace MirotechMeter
         public int? printer_status;
         public long seen;
         public bool excluded;
+        public string conn;    // "usb" for printers read over a USB cable
+        public string host;    // PC the USB printer is connected to
         [JsonIgnore] public string SysObjectId;
     }
     public class ReportPayload
@@ -125,6 +139,7 @@ namespace MirotechMeter
         public long ts; public string hostname; public string version; public string mode;
         public List<DeviceData> devices = new List<DeviceData>();
         public List<string> excluded = new List<string>();
+        public bool station;   // sent by a USB station (cloud fallback) – not the main install
     }
 
     public static class Util

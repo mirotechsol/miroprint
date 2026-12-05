@@ -372,6 +372,14 @@ ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', ver
   ok(await call('agent', 'POST', '/api/agent/walk', { serial: 'BRN12345', model: 'HL-L2350DW', data: '1.3.6.1.2.1.43 = x' }, AH), 'walk up');
   assert.equal(ok(await call('dealer', 'GET', '/api/devices/' + dv.id), 'dvw').device.walk_req, 0); }
 console.log('✔ drums/developer/waste alerts from supplies; snmpwalk on request (dealer only)');
+// USB printers: from the main PC (own USB) and from a USB station's cloud fallback (station:true)
+{ const before = ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'ub').agents.find((x) => x.mode === 'cloud' && !x.revoked) || {};
+  ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'KIOSK', version: '1.3.0', station: true, devices: [{ ip: 'USB · KIOSK', conn: 'usb', host: 'KIOSK', serial: 'E75403C6N170443', manufacturer: 'Brother', model: 'MFC-L6800DW', counters: { total: 138839 }, supplies: [], alerts: [], errors: [] }] }, AH), 'usb station');
+  const dv2 = ok(await call('dealer', 'GET', '/api/devices'), 'udv').devices.find((x) => x.serial === 'E75403C6N170443');
+  assert.equal(dv2.total, 138839); assert.equal(dv2.bw, 138839); assert.equal(dv2.ip, 'USB · KIOSK');
+  const after = ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'ua').agents.find((x) => x.id === before.id) || {};
+  assert.equal(after.hostname, before.hostname); assert.ok(!after.dup_host || after.dup_host === before.dup_host); }
+console.log('✔ USB printers: counter from a USB station (fallback) without touching the main install');
 
 // isolation: second dealer cannot see first
 ok(await call('admin', 'POST', '/api/admin/dealers', { company: 'אחר', email: 'other@test.com' }), 'dealer2');

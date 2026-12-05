@@ -463,6 +463,7 @@ function deriveAlerts(d, threshold) {
   if (e.has('doorOpen')) add('door_open', 'warning', 'דלת / מכסה פתוחים');
   if (e.has('noPaper')) add('paper_empty', 'warning', 'נגמר הנייר');
   if (e.has('serviceRequested')) add('service', 'critical', 'נדרש טכנאי');
+  if (e.has('usbNoCounter')) add('usb_nocounter', 'warning', 'מדפסת USB שלא מדווחת מונה (דגם GDI) – יש לקרוא מונה ידנית');
   if (e.has('noToner') && ![...out.keys()].some((k) => k.startsWith('toner_empty'))) add('toner_empty:unknown', 'critical', 'טונר נגמר');
   if (e.has('lowToner') && ![...out.keys()].some((k) => k.startsWith('toner_'))) add('toner_low:unknown', 'warning', 'טונר נמוך');
   // a low-toner alert is redundant when the same color is empty
@@ -569,7 +570,7 @@ async function processReport(env, agent, payload, source = 'agent') {
       if (!w) walk.push(serial);
     }
   }
-  if (source === 'agent') {
+  if (source === 'agent' && !payload.station) {   // a USB station's cloud fallback does not speak for the main install
     await run(env, 'UPDATE agents SET last_seen=?, hostname=COALESCE(?,hostname), version=COALESCE(?,version) WHERE id=?',
       t, payload.hostname, payload.version, agent.id);
     await run(env, `UPDATE alerts SET resolved_at=? WHERE agent_id=? AND code='agent_offline' AND resolved_at IS NULL`, t, agent.id);
@@ -2068,7 +2069,7 @@ async function agentApi(req, env, ctx, path, url) {
   }
   if (M === 'POST' && path === '/api/agent/report') {
     const b = await body(req);
-    await checkDup(b);
+    if (!b.station) await checkDup(b);
     const r = await processReport(env, agent, b, 'agent');
     if (r.newAlerts.length) {
       const customer = await first(env, 'SELECT * FROM customers WHERE id=?', agent.customer_id);

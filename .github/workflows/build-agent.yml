@@ -33,6 +33,14 @@ jobs:
       - name: Build agent (.NET Framework 4.8)
         run: dotnet build agent/MirotechMeter.csproj -c Release -p:Version=${{ env.APP_VER }}
 
+      - name: Build USB probe tool
+        run: dotnet build tools/usbprobe/UsbProbe.csproj -c Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniPrint_USB_Probe
+          path: tools/usbprobe/bin/Release/net48/OmniPrint_USB_Probe.exe
+
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 

@@ -1,4 +1,4 @@
-/* OmniPrint by mirotech – dealer panel */
+/* OmniPrint by Mirotech Solutions – dealer panel */
 (() => {
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
@@ -46,7 +46,10 @@ const ICONS = {
   file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6', mobile: 'M5 2h14v20H5zM12 18h.01', mail: 'M4 4h16v16H4zM22 6l-10 7L2 6',
 };
 const I = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name] || ''}"/></svg>`;
-const LOGO_ICON = (size = 40, bg = '#FFFFFF', fg = '#13294B') => `<svg width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="${bg}"/><rect x="12" y="7" width="16" height="9" rx="1.5" fill="${fg}"/><rect x="7" y="14" width="26" height="13" rx="3" fill="${fg}"/><rect x="12" y="23" width="16" height="10" rx="1.5" fill="${bg}" stroke="${fg}" stroke-width="2"/><circle cx="28.5" cy="18.5" r="2.2" fill="#F7801A"/></svg>`;
+// OmniPrint icon (printer, blue → orange). bg = optional rounded tile behind it (for light backgrounds).
+let _logoN = 0;
+const LOGO_ICON = (size = 40, bg = null) => { const n = ++_logoN; const icon = `<defs><linearGradient id="bg${n}" x1="36" y1="80" x2="220" y2="216" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3898FF"/><stop offset="48%" stop-color="#3898FF"/><stop offset="52%" stop-color="#F9841A"/><stop offset="100%" stop-color="#F9841A"/></linearGradient><linearGradient id="tg${n}" x1="64" y1="156" x2="192" y2="220" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3898FF"/><stop offset="48%" stop-color="#3898FF"/><stop offset="52%" stop-color="#F9841A"/><stop offset="100%" stop-color="#F9841A"/></linearGradient></defs><path d="M74 36 H158 L182 60 V86 H74 Z" fill="#FFFFFF"/><path d="M158 36 V60 H182 Z" fill="#C4D4E6"/><path d="M56 86 H200 C211.046 86 220 94.9543 220 106 V158 C220 169.046 211.046 178 200 178 H186 V164 H200 C203.314 164 206 161.314 206 158 V106 C206 102.686 203.314 100 200 100 H56 C52.6863 100 50 102.686 50 106 V158 C50 161.314 52.6863 164 56 164 H70 V178 H56 C44.9543 178 36 169.046 36 158 V106 C36 94.9543 44.9543 86 56 86 Z" fill="url(#bg${n})"/><path d="M52 72 H74 V86 H44 V80 C44 75.5817 47.5817 72 52 72 Z" fill="#3898FF"/><path d="M182 72 H204 C208.418 72 212 75.5817 212 80 V86 H182 V72 Z" fill="#F9841A"/><rect x="36" y="114" width="68" height="9" rx="2" fill="#FFFFFF"/><circle cx="192" cy="118.5" r="7.5" fill="#F9841A"/><rect x="64" y="144" width="128" height="8" rx="4" fill="url(#bg${n})"/><path d="M76 152 H180 L190 214 H66 L76 152 Z" fill="#FFFFFF"/><path d="M76 152 H180 L190 214 H66 L76 152 Z" stroke="url(#tg${n})" stroke-width="10" stroke-linejoin="round"/><rect x="92" y="172" width="52" height="7" rx="3.5" fill="#132644"/><rect x="90" y="190" width="76" height="7" rx="3.5" fill="#132644"/>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 256 256" aria-hidden="true">${bg ? `<rect width="256" height="256" rx="60" fill="${bg}"/><g transform="translate(22 22) scale(.83)">${icon}</g>` : icon}</svg>`; };
 // OmniPrint wordmark: "Omni" blue, "Print" orange. On dark backgrounds the blue is lighter for contrast.
 const WORDMARK = (color = '#13294B', size = 19) => `<span class="wm${/^#(fff|ffffff|c9d3e3)$/i.test(color) ? ' dk' : ''}" dir="ltr" style="font-size:${size}px"><span class="o">Omni</span><span class="p">Print</span></span>`;
 
@@ -155,7 +158,7 @@ function shell(active) {
       <aside class="side" id="side">
         ${ME.dealer && ME.dealer.has_logo
           ? `<div class="brand dl"><div class="dlogo"><img src="/logo/${ME.dealer.id}?v=${ME.dealer.logo_ver || 0}" alt="${esc(ME.dealer.company)}"></div><div class="pw" dir="ltr">${LOGO_ICON(16)}${WORDMARK('#C9D3E3', 11)}</div></div>`
-          : `<div class="brand">${LOGO_ICON(40)}<div>${WORDMARK('#FFFFFF', 19)}<small dir="ltr">by mirotech</small></div></div>`}
+          : `<div class="brand">${LOGO_ICON(40)}<div>${WORDMARK('#FFFFFF', 19)}<small dir="ltr">by Mirotech Solutions</small></div></div>`}
         ${isSuper ? `<div style="padding:0 6px 12px"><select id="dsel" style="background:#1C3866;color:#fff;border-color:#2C4C80">
           <option value="">כל המשכירים</option>${DEALERS.map((d) => `<option value="${d.id}" ${String(d.id) === curDealer ? 'selected' : ''}>${esc(d.company)}</option>`).join('')}</select></div>` : ''}
         <nav class="nav">
@@ -213,7 +216,7 @@ function top(title, actions = '', mode = '') {
 }
 
 function renderExpired(lic) {
-  $('#app').innerHTML = `<div class="auth"><div class="card"><div class="logo">${LOGO_ICON(44, '#13294B', '#FFFFFF')}${WORDMARK('#13294B', 26)}</div>
+  $('#app').innerHTML = `<div class="auth"><div class="card"><div class="logo">${LOGO_ICON(44, '#13294B')}${WORDMARK('#13294B', 26)}</div>
   <h1>${lic && lic.reason === 'disabled' ? 'החשבון מושבת' : 'תקופת הניסיון / המנוי הסתיימו'}</h1>
   <p class="muted">הנתונים ממשיכים להיאסף מהמדפסות ונשמרים. חידוש המנוי יחזיר את הגישה מיד, כולל כל ההיסטוריה.</p>
   ${ME && ME.user.role === 'dealer' && (!lic || lic.reason !== 'disabled') ? '<a class="btn" href="#/billing" id="tobill">לחידוש המנוי</a>' : ''}
@@ -358,7 +361,7 @@ function printPdf(title, header, rows, subtitle = '') {
     <h1>${esc(title)}</h1><div class="s">${esc(subtitle)} · הופק ${new Date().toLocaleString('he-IL')}</div>
     <table><thead><tr>${header.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
     ${rows.map((r) => `<tr>${r.map((v) => `<td>${esc(typeof v === 'number' ? v.toLocaleString('he-IL') : v ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table>
-    <div class="f">OmniPrint by mirotech · מערכת קריאת מונים</div></body></html>`);
+    <div class="f">OmniPrint by Mirotech Solutions · מערכת קריאת מונים</div></body></html>`);
   w.document.close();
   setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 400);
 }
@@ -382,7 +385,7 @@ function printQrSticker(customer, link) {
 
 // ---------- auth pages ----------
 function authPage(inner) {
-  $('#app').innerHTML = `<div class="auth"><div class="logo">${LOGO_ICON(48, '#13294B', '#FFFFFF')}<div>${WORDMARK('#13294B', 30)}<small dir="ltr">by mirotech</small></div></div><div class="card">${inner}</div></div>`;
+  $('#app').innerHTML = `<div class="auth"><div class="logo">${LOGO_ICON(48, '#13294B')}<div>${WORDMARK('#13294B', 30)}<small dir="ltr">by Mirotech Solutions</small></div></div><div class="card">${inner}</div></div>`;
 }
 on(/^\/login$/, (m, q) => {
   authPage(`<h1>כניסה למערכת</h1><p class="muted">קריאת מונים ומעקב מדפסות</p>
@@ -391,7 +394,7 @@ on(/^\/login$/, (m, q) => {
     <form id="f"><div class="f"><label>מייל</label><input name="email" type="email" required autocomplete="username"></div>
     <div class="f"><label>סיסמה</label><input name="password" type="password" required autocomplete="current-password"></div>
     <button class="btn" style="width:100%;justify-content:center">כניסה</button></form>
-    <div class="links"><a href="#/register">הרשמה – 30 יום חינם</a><a href="#/forgot">שכחתי סיסמה</a></div><div id="extra"></div>`);
+    <div class="links"><a href="#/register">הרשמה – 14 יום חינם</a><a href="#/forgot">שכחתי סיסמה</a></div><div id="extra"></div>`);
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const b = form(e.target);
@@ -422,7 +425,7 @@ function twoFactorPage() {
   $('[name="code"]').focus();
 }
 on(/^\/register$/, () => {
-  authPage(`<h1>הרשמה למשכירים</h1><p class="muted">30 יום ניסיון חינם · ללא כרטיס אשראי</p>
+  authPage(`<h1>הרשמה למשכירים</h1><p class="muted">14 יום ניסיון חינם · ללא כרטיס אשראי</p>
     <form id="f"><div class="f"><label>שם העסק</label><input name="company" required></div>
     <div class="row"><div class="f"><label>שם מלא</label><input name="name" required></div><div class="f"><label>טלפון</label><input name="phone" type="tel"></div></div>
     <div class="f"><label>מייל (יישלח אליו קישור אימות)</label><input name="email" type="email" required></div>
@@ -1099,7 +1102,7 @@ on(/^\/admin\/dealers$/, async (m, q, main) => {
     });
   }));
   $('#add').onclick = () => modal('משכיר חדש', `<div class="f"><label>שם העסק</label><input name="company" required></div><div class="row"><div class="f"><label>שם</label><input name="name"></div><div class="f"><label>טלפון</label><input name="phone"></div></div>
-    <div class="f"><label>מייל</label><input name="email" type="email" required></div><div class="f"><label>מסלול</label><select name="plan"><option value="trial">ניסיון 30 יום</option><option value="free">חינם</option></select></div>
+    <div class="f"><label>מייל</label><input name="email" type="email" required></div><div class="f"><label>מסלול</label><select name="plan"><option value="trial">ניסיון 14 יום</option><option value="free">חינם</option></select></div>
     <p class="small muted">יישלח למשכיר מייל לבחירת סיסמה.</p>`, async (bg) => {
     const r = await api('/api/admin/dealers', { method: 'POST', body: form(bg) });
     if (r.warn) modal('המשכיר נוצר', `<p>${esc(r.warn)}</p><p>קישור לבחירת סיסמה:</p><input value="${esc(r.link)}" readonly>`);

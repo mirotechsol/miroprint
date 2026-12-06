@@ -105,7 +105,7 @@ const vt = lastMailText().match(/verify\?t=([a-z0-9]+)/)[1];
 r = await call('dealer', 'GET', '/verify?t=' + vt); assert.equal(r.s, 302); assert.ok(r.r.headers.get('location').includes('verified=1'));
 ok(await call('dealer', 'POST', '/api/auth/login', { email: 'dealer@test.com', password: 'dealerpass' }), 'dealer login');
 let me = ok(await call('dealer', 'GET', '/api/me'), 'me');
-assert.equal(me.license.plan, 'trial'); assert.equal(me.license.days, 30);
+assert.equal(me.license.plan, 'trial'); assert.equal(me.license.days, 14);
 console.log('✔ register → verify → login, trial 30 days');
 
 // forgot/reset

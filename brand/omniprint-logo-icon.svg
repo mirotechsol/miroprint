@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <defs>
+    <linearGradient id="bodyGrad" x1="36" y1="80" x2="220" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3898FF"/>
+      <stop offset="48%" stop-color="#3898FF"/>
+      <stop offset="52%" stop-color="#F9841A"/>
+      <stop offset="100%" stop-color="#F9841A"/>
+    </linearGradient>
+    <linearGradient id="trayGrad" x1="64" y1="156" x2="192" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3898FF"/>
+      <stop offset="48%" stop-color="#3898FF"/>
+      <stop offset="52%" stop-color="#F9841A"/>
+      <stop offset="100%" stop-color="#F9841A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Top Paper with folded corner -->
+  <path d="M74 36 H158 L182 60 V86 H74 Z" fill="#FFFFFF"/>
+  <!-- Folded Corner -->
+  <path d="M158 36 V60 H182 Z" fill="#C4D4E6"/>
+
+  <!-- Printer Main Body Outline -->
+  <path d="M56 86 H200 C211.046 86 220 94.9543 220 106 V158 C220 169.046 211.046 178 200 178 H186 V164 H200 C203.314 164 206 161.314 206 158 V106 C206 102.686 203.314 100 200 100 H56 C52.6863 100 50 102.686 50 106 V158 C50 161.314 52.6863 164 56 164 H70 V178 H56 C44.9543 178 36 169.046 36 158 V106 C36 94.9543 44.9543 86 56 86 Z" fill="url(#bodyGrad)"/>
+
+  <!-- Top Ears / Paper Guide Accents -->
+  <path d="M52 72 H74 V86 H44 V80 C44 75.5817 47.5817 72 52 72 Z" fill="#3898FF"/>
+  <path d="M182 72 H204 C208.418 72 212 75.5817 212 80 V86 H182 V72 Z" fill="#F9841A"/>
+
+  <!-- White Horizontal Accent Bar on Left -->
+  <rect x="36" y="114" width="68" height="9" rx="2" fill="#FFFFFF"/>
+
+  <!-- Orange Status Dot on Right -->
+  <circle cx="192" cy="118.5" r="7.5" fill="#F9841A"/>
+
+  <!-- Output Slot Line -->
+  <rect x="64" y="144" width="128" height="8" rx="4" fill="url(#bodyGrad)"/>
+
+  <!-- Printed Paper Coming Out -->
+  <path d="M76 152 H180 L190 214 H66 L76 152 Z" fill="#FFFFFF"/>
+  <path d="M76 152 H180 L190 214 H66 L76 152 Z" stroke="url(#trayGrad)" stroke-width="10" stroke-linejoin="round"/>
+
+  <!-- Text Lines on Printed Paper -->
+  <rect x="92" y="172" width="52" height="7" rx="3.5" fill="#132644"/>
+  <rect x="90" y="190" width="76" height="7" rx="3.5" fill="#132644"/>
+</svg>

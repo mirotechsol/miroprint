@@ -1,4 +1,4 @@
-// OmniPrint by mirotech — cloud Worker (API + dealer panel + agent endpoints)
+// OmniPrint by Mirotech Solutions — cloud Worker (API + dealer panel + agent endpoints)
 // Bindings: DB (D1), optional FILES (R2, object "installer.exe")
 // Variables: SETUP_KEY (secret, one-time admin setup)
 /*__SOCKETS_IMPORT__*/
@@ -332,7 +332,7 @@ function mailLayout(title, inner) {
 <div style="max-width:560px;margin:24px auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e3e7ee">
 <div style="background:#13294B;color:#fff;padding:18px 24px;font-size:18px;font-weight:bold"><span dir="ltr" style="font-family:Poppins,Arial,sans-serif;letter-spacing:-.3px"><span style="color:#4DA6FF">Omni</span><span style="color:#F7801A">Print</span></span> &nbsp;·&nbsp; ${esc(title)}</div>
 <div style="padding:24px;color:#1f2a37;font-size:15px;line-height:1.7">${inner}</div>
-<div style="padding:14px 24px;background:#f7f8fa;color:#7a8594;font-size:12px">הודעה אוטומטית ממערכת OmniPrint · by mirotech</div>
+<div style="padding:14px 24px;background:#f7f8fa;color:#7a8594;font-size:12px">הודעה אוטומטית ממערכת OmniPrint · by Mirotech Solutions</div>
 </div></body></html>`;
 }
 const btn = (href, text) =>
@@ -1028,7 +1028,7 @@ h1{font-size:22px;margin:0 0 6px}.sub{color:#6b7684;margin-bottom:24px}
 a.btn{display:block;text-align:center;background:#13294B;color:#fff;text-decoration:none;padding:16px;border-radius:10px;font-size:18px;font-weight:600}
 ol{line-height:2;padding-right:20px}.note{background:#FFF8E6;border-radius:10px;padding:12px 16px;font-size:14px;color:#334}
 </style><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;800&display=swap"></head><body><div class="card">
-<div class="brand" dir="ltr"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#13294B"/><rect x="12" y="7" width="16" height="9" rx="1.5" fill="#fff"/><rect x="7" y="14" width="26" height="13" rx="3" fill="#fff" fill-opacity=".18"/><rect x="12" y="23" width="16" height="10" rx="1.5" fill="#fff"/><circle cx="28.5" cy="18.5" r="2.2" fill="#F7801A"/></svg><span class="wm"><i>Omni</i><b>Print</b><small>by mirotech</small></span></div>
+<div class="brand" dir="ltr"><svg width="42" height="42" viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="60" fill="#13294B"/><g transform="translate(22 22) scale(.83)"><defs><linearGradient id="bodyGrad" x1="36" y1="80" x2="220" y2="216" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3898FF"/><stop offset="48%" stop-color="#3898FF"/><stop offset="52%" stop-color="#F9841A"/><stop offset="100%" stop-color="#F9841A"/></linearGradient><linearGradient id="trayGrad" x1="64" y1="156" x2="192" y2="220" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3898FF"/><stop offset="48%" stop-color="#3898FF"/><stop offset="52%" stop-color="#F9841A"/><stop offset="100%" stop-color="#F9841A"/></linearGradient></defs><path d="M74 36 H158 L182 60 V86 H74 Z" fill="#FFFFFF"/><path d="M158 36 V60 H182 Z" fill="#C4D4E6"/><path d="M56 86 H200 C211.046 86 220 94.9543 220 106 V158 C220 169.046 211.046 178 200 178 H186 V164 H200 C203.314 164 206 161.314 206 158 V106 C206 102.686 203.314 100 200 100 H56 C52.6863 100 50 102.686 50 106 V158 C50 161.314 52.6863 164 56 164 H70 V178 H56 C44.9543 178 36 169.046 36 158 V106 C36 94.9543 44.9543 86 56 86 Z" fill="url(#bodyGrad)"/><path d="M52 72 H74 V86 H44 V80 C44 75.5817 47.5817 72 52 72 Z" fill="#3898FF"/><path d="M182 72 H204 C208.418 72 212 75.5817 212 80 V86 H182 V72 Z" fill="#F9841A"/><rect x="36" y="114" width="68" height="9" rx="2" fill="#FFFFFF"/><circle cx="192" cy="118.5" r="7.5" fill="#F9841A"/><rect x="64" y="144" width="128" height="8" rx="4" fill="url(#bodyGrad)"/><path d="M76 152 H180 L190 214 H66 L76 152 Z" fill="#FFFFFF"/><path d="M76 152 H180 L190 214 H66 L76 152 Z" stroke="url(#trayGrad)" stroke-width="10" stroke-linejoin="round"/><rect x="92" y="172" width="52" height="7" rx="3.5" fill="#132644"/><rect x="90" y="190" width="76" height="7" rx="3.5" fill="#132644"/></g></svg><span class="wm"><i>Omni</i><b>Print</b><small>by Mirotech Solutions</small></span></div>
 <h1>תוכנת קריאת מונים${offline ? ' (גרסה לא מקוונת)' : ''}</h1>
 <div class="sub">עבור: <b>${esc(customer.name)}</b> · מאת: ${esc(dealer.company)}</div>
 <a class="btn" href="${origin}/dl/${agent.token}">הורדת התוכנה</a>
@@ -1135,7 +1135,7 @@ async function handle(req, env, ctx) {
     const u = tkn && (await first(env, 'SELECT * FROM users WHERE verify_token=?', tkn));
     if (!u) return Response.redirect(`${origin}/#/login?verified=0`, 302);
     await run(env, 'UPDATE users SET email_verified=1, verify_token=NULL WHERE id=?', u.id);
-    if (u.dealer_id) await run(env, `UPDATE dealers SET trial_ends=? WHERE id=? AND plan='trial' AND trial_ends IS NULL`, now() + 30 * DAY, u.dealer_id);
+    if (u.dealer_id) await run(env, `UPDATE dealers SET trial_ends=? WHERE id=? AND plan='trial' AND trial_ends IS NULL`, now() + 14 * DAY, u.dealer_id);
     return Response.redirect(`${origin}/#/login?verified=1`, 302);
   }
 
@@ -1183,7 +1183,7 @@ async function handle(req, env, ctx) {
       email, b.name, b.phone, hash, salt, d.meta.last_row_id, vt, t);
     try {
       await sendMail(env, { to: email, subject: 'אימות כתובת המייל – OmniPrint',
-        html: mailLayout('אימות מייל', `שלום ${esc(b.name || '')},<br>תודה שנרשמת למערכת קריאת המונים.<br>לחץ על הכפתור כדי לאמת את המייל ולהתחיל 30 יום ניסיון חינם.${btn(`${origin}/verify?t=${vt}`, 'אימות המייל')}`) });
+        html: mailLayout('אימות מייל', `שלום ${esc(b.name || '')},<br>תודה שנרשמת למערכת קריאת המונים.<br>לחץ על הכפתור כדי לאמת את המייל ולהתחיל 14 יום ניסיון חינם.${btn(`${origin}/verify?t=${vt}`, 'אימות המייל')}`) });
     } catch (e) {
       return J({ ok: true, warn: 'נרשמת, אך שליחת מייל האימות נכשלה: ' + e.message });
     }
@@ -1899,7 +1899,7 @@ async function adminApi(req, env, path, url, user, origin, areq) {
     if (!validEmail(email)) return err('כתובת מייל לא תקינה');
     if (await first(env, 'SELECT id FROM users WHERE email=?', email)) return err('המייל כבר רשום במערכת');
     const t = now();
-    const d = await run(env, 'INSERT INTO dealers(company,phone,plan,trial_ends,created_at) VALUES(?,?,?,?,?)', b.company || email, b.phone, b.plan || 'trial', t + 30 * DAY, t);
+    const d = await run(env, 'INSERT INTO dealers(company,phone,plan,trial_ends,created_at) VALUES(?,?,?,?,?)', b.company || email, b.phone, b.plan || 'trial', t + 14 * DAY, t);
     const rt = rnd(32);
     await run(env, `INSERT INTO users(email,name,phone,role,dealer_id,email_verified,reset_token,reset_expires,created_at) VALUES(?,?,?,'dealer',?,1,?,?,?)`,
       email, b.name, b.phone, d.meta.last_row_id, rt, t + 7 * DAY, t);

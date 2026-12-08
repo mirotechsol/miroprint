@@ -94,10 +94,10 @@ function modal(title, inner, onOk, okText = 'שמירה') {
   document.body.appendChild(bg);
   const close = () => bg.remove();
   bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
-  $('.cancel', bg).onclick = close;
+  $('.foot .cancel', bg).onclick = close;
   if (onOk) {
-    $('.ok', bg).onclick = async () => {
-      const b = $('.ok', bg);
+    $('.foot .ok', bg).onclick = async () => {
+      const b = $('.foot .ok', bg);
       b.disabled = true;
       try { if ((await onOk(bg)) !== false) close(); } catch (e) { fail(e); } finally { b.disabled = false; }
     };

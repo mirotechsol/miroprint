@@ -153,3 +153,16 @@ td .btns{flex-wrap:nowrap}
 
 .main .card.callc{padding-inline-start:14px}
 .cphotos{display:inline-flex;gap:8px;flex-wrap:wrap;margin:6px 0}.cphotos img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}
+
+/* customers list toolbar */
+.listbar{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:6px}.listbar .f{margin:0}.listbar .f:first-child{flex:1;max-width:320px}.sortf{display:flex;align-items:center;gap:8px}.sortf label{margin:0;white-space:nowrap}
+/* new service-call banner */
+#cbanners{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:300;display:flex;flex-direction:column;gap:10px;width:min(560px,calc(100% - 24px))}
+.cbanner{display:flex;align-items:center;gap:12px;background:#13294B;color:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 12px 32px rgba(15,27,45,.35);border-bottom:4px solid #F7801A;animation:cbin .35s ease-out}
+.cbanner .ci{width:40px;height:40px;border-radius:50%;background:#F7801A;display:grid;place-items:center;flex:none;color:#13294B}
+.cbanner .ct{flex:1;min-width:0;display:flex;flex-direction:column}.cbanner .ct b{font-size:15px}.cbanner .ct span{font-size:13px;color:#C9D3E3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cbanner .btn{background:#F7801A;color:#13294B;border:0}.cbanner .x{background:none;border:0;color:#C9D3E3;font-size:22px;cursor:pointer;padding:0 4px;line-height:1}
+@keyframes cbin{from{transform:translateY(-20px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.cbanner{animation:none}}
+/* count on the mobile menu button */
+#mb{position:relative}.mbadge{position:absolute;top:-4px;left:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#F7801A;color:#13294B;font-size:11px;font-weight:800;display:grid;place-items:center}

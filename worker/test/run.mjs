@@ -385,6 +385,14 @@ ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', ver
 { const km = ok(await call('dealer', 'GET', '/api/devices'), 'km').devices.find((x) => x.serial === 'A79J021005445');
   assert.equal(km.bw, 125724); assert.equal(km.color, 306798); assert.equal(km.large, 3425); }
 console.log('✔ color = total − B&W when a profile reports only B&W (Konica Minolta)');
+// user preferences (customers sort) + 30-day usage per customer
+{ ok(await call('dealer', 'PUT', '/api/me/prefs', { customers_sort: 'usage', evil: 'x' }), 'prefs');
+  const me2 = ok(await call('dealer', 'GET', '/api/me'), 'me prefs');
+  assert.equal(me2.prefs.customers_sort, 'usage'); assert.equal(me2.prefs.evil, undefined);
+  assert.equal(ok(await call('dealer', 'PUT', '/api/me/prefs', { customers_sort: 'drop table' }), 'bad pref').prefs.customers_sort, 'usage');
+  const cl = ok(await call('dealer', 'GET', '/api/customers'), 'cl').customers;
+  assert.ok(cl.every((c) => typeof c.usage30 === 'number')); }
+console.log('✔ saved list preference per user; 30-day usage per customer');
 
 // isolation: second dealer cannot see first
 ok(await call('admin', 'POST', '/api/admin/dealers', { company: 'אחר', email: 'other@test.com' }), 'dealer2');

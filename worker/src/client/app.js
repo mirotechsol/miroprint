@@ -153,7 +153,7 @@ function shell(active) {
     const navItem = (k, href, icon, text) => `<a href="#${href}" data-k="${k}">${I(icon)}<span>${text}</span></a>`;
     const initials = (u.name || u.email).trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('');
     $('#app').innerHTML = `
-    <div class="mobbar"><button id="mb" aria-label="תפריט">${I('menu', 22)}</button>${ME.dealer && ME.dealer.has_logo ? `<img class="mlogo" src="/logo/${ME.dealer.id}?v=${ME.dealer.logo_ver || 0}" alt="${esc(ME.dealer.company)}">` : LOGO_ICON(30) + WORDMARK('#FFFFFF', 17)}</div>
+    <div class="mobbar"><button id="mb" aria-label="תפריט">${I('menu', 22)}<span id="mbadge" class="mbadge" hidden></span></button>${ME.dealer && ME.dealer.has_logo ? `<img class="mlogo" src="/logo/${ME.dealer.id}?v=${ME.dealer.logo_ver || 0}" alt="${esc(ME.dealer.company)}">` : LOGO_ICON(30) + WORDMARK('#FFFFFF', 17)}</div>
     <div class="shell">
       <aside class="side" id="side">
         ${ME.dealer && ME.dealer.has_logo
@@ -200,16 +200,49 @@ function shell(active) {
     ? '<div class="banner">' + I('lock') + ' חובה להפעיל אימות דו-שלבי לחשבון המנהל הראשי. עד אז ניהול המערכת חסום. <a href="#/settings">להפעלה</a></div>' : '';
   refreshCallsBadge();
 }
+// Open service calls: badge in the menu, count in the tab title and on the installed app icon,
+// and a banner on screen when a new call comes in (checked every 30 seconds while the panel is open).
+let knownCalls = null, callsTimer = null;
 async function refreshCallsBadge() {
+  if (!ME) return;
   try {
     const { calls } = await api('/api/calls?status=active');
+    const n = calls.length;
     const a = $('.nav a[data-k="calls"]');
-    if (!a) return;
-    let b = $('.badge', a);
-    if (!calls.length) { if (b) b.remove(); return; }
-    if (!b) { b = document.createElement('span'); b.className = 'badge'; a.appendChild(b); }
-    b.textContent = calls.length;
+    if (a) {
+      let b = $('.badge', a);
+      if (!n) { if (b) b.remove(); }
+      else { if (!b) { b = document.createElement('span'); b.className = 'badge'; a.appendChild(b); } b.textContent = n; }
+    }
+    const mb = $('#mbadge');
+    if (mb) { mb.textContent = n; mb.hidden = !n; }
+    document.title = (n ? `(${n}) ` : '') + 'OmniPrint';
+    try { if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch {}
+    const ids = new Set(calls.map((c) => c.id));
+    if (knownCalls) calls.filter((c) => !knownCalls.has(c.id) && c.status === 'open').slice(0, 3).forEach(callBanner);
+    knownCalls = ids;
   } catch {}
+  if (!callsTimer) callsTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshCallsBadge(); }, 30000);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ME) refreshCallsBadge(); });
+
+function callBanner(c) {
+  let box = $('#cbanners');
+  if (!box) { box = document.createElement('div'); box.id = 'cbanners'; box.setAttribute('aria-live', 'assertive'); document.body.appendChild(box); }
+  const el = document.createElement('div');
+  el.className = 'cbanner';
+  el.setAttribute('role', 'alert');
+  el.innerHTML = `<div class="ci">${I('calls', 22)}</div><div class="ct"><b>לקוח ${esc(c.customer || '')} פתח קריאה</b>
+    <span>${esc(c.title || '')}${c.model ? ' · ' + esc(c.model) : ''}${c.reporter ? ' · ' + esc(c.reporter) : ''}</span></div>
+    <button class="btn sm" data-a="open">צפייה</button><button class="x" data-a="close" aria-label="סגירה">×</button>`;
+  el.querySelector('[data-a="open"]').onclick = () => { el.remove(); go('/calls'); };
+  el.querySelector('[data-a="close"]').onclick = () => el.remove();
+  box.appendChild(el);
+  try { // short two-tone chime (browsers allow it after the user has interacted with the page)
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 1175].forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.06; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + i * 0.18); o.stop(ac.currentTime + i * 0.18 + 0.15); });
+  } catch {}
+  setTimeout(() => el.remove(), 20000);
 }
 function top(title, actions = '', mode = '') {
   return `<div class="top${mode ? ' ' + mode : ''}"><h1>${title}</h1><div class="btns">${actions}</div></div>`;
@@ -511,18 +544,33 @@ function customerForm(c = {}) {
 on(/^\/customers$/, async (m, q, main) => {
   const { customers } = await api('/api/customers');
   const canEdit = ME.user.role !== 'tech';
+  let sort = (ME.prefs && ME.prefs.customers_sort) || 'name';
+  const sorters = {
+    name: (a, b) => a.name.localeCompare(b.name, 'he'),
+    created: (a, b) => (b.created_at || 0) - (a.created_at || 0),
+    usage: (a, b) => (b.usage30 || 0) - (a.usage30 || 0) || a.name.localeCompare(b.name, 'he'),
+  };
   const render = (filter = '') => {
-    const list = customers.filter((c) => !filter || (c.name + ' ' + (c.contact || '') + ' ' + (c.phone || '')).toLowerCase().includes(filter.toLowerCase()));
-    $('#tbl').innerHTML = list.length ? `<table><thead><tr><th>לקוח</th>${ME.user.role === 'super' && !curDealer ? '<th>משכיר</th>' : ''}<th>איש קשר</th><th>טלפון</th><th class="num">מכשירים</th><th>תוכנה</th><th>התרעות</th></tr></thead><tbody>
+    const list = customers.filter((c) => !filter || (c.name + ' ' + (c.contact || '') + ' ' + (c.phone || '')).toLowerCase().includes(filter.toLowerCase()))
+      .sort(sorters[sort] || sorters.name);
+    $('#tbl').innerHTML = list.length ? `<table><thead><tr><th>לקוח</th>${ME.user.role === 'super' && !curDealer ? '<th>משכיר</th>' : ''}<th>איש קשר</th><th>טלפון</th><th class="num">מכשירים</th><th class="num">דפים (30 יום)</th>${sort === 'created' ? '<th>נוצר</th>' : ''}<th>תוכנה</th><th>התרעות</th></tr></thead><tbody>
       ${list.map((c) => `<tr class="click" data-href="/customers/${c.id}"><td><b>${esc(c.name)}</b></td>${ME.user.role === 'super' && !curDealer ? `<td class="small">${esc(c.dealer)}</td>` : ''}<td>${esc(c.contact || '')}</td><td>${esc(c.phone || '')}</td>
-      <td class="num">${c.devices}</td><td>${!c.agents_count ? '<span class="muted small">אין</span>' : c.agent_seen ? (nowS() - c.agent_seen < 900 ? '<span class="dot ok"></span>' : `<span class="dot bad"></span> <span class="small muted">${ago(c.agent_seen)}</span>`) : '<span class="tag blue">אופליין / טרם הותקן</span>'}</td>
+      <td class="num">${c.devices}</td><td class="num">${c.usage30 ? fmt(c.usage30) : '<span class="muted">–</span>'}</td>${sort === 'created' ? `<td class="small">${c.created_at ? dt(c.created_at).split(' ')[0] : ''}</td>` : ''}<td>${!c.agents_count ? '<span class="muted small">אין</span>' : c.agent_seen ? (nowS() - c.agent_seen < 900 ? '<span class="dot ok"></span>' : `<span class="dot bad"></span> <span class="small muted">${ago(c.agent_seen)}</span>`) : '<span class="tag blue">אופליין / טרם הותקן</span>'}</td>
       <td>${c.alerts ? `<span class="tag critical">${c.alerts}</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">אין לקוחות עדיין</div>';
     $$('tr[data-href]').forEach((tr) => (tr.onclick = () => go(tr.dataset.href)));
   };
   main.innerHTML = top('לקוחות', canEdit ? '<button class="btn" id="add">+ לקוח חדש</button>' : '') +
-    `<div class="card"><div class="f" style="max-width:320px"><input id="flt" placeholder="חיפוש…"></div><div class="tw" id="tbl"></div></div>`;
+    `<div class="card"><div class="listbar"><div class="f"><input id="flt" placeholder="חיפוש…" aria-label="חיפוש לקוח"></div>
+      <div class="f sortf"><label for="srt">מיון</label><select id="srt"><option value="name">א–ב</option><option value="created">חדשים קודם</option><option value="usage">שימוש (30 יום)</option></select></div></div>
+      <div class="tw" id="tbl"></div></div>`;
+  $('#srt').value = sort;
   render();
   $('#flt').oninput = (e) => render(e.target.value);
+  $('#srt').onchange = (e) => {
+    sort = e.target.value; render($('#flt').value);
+    ME.prefs = { ...(ME.prefs || {}), customers_sort: sort };
+    api('/api/me/prefs', { method: 'PUT', body: { customers_sort: sort } }).catch(() => {});   // remembered for this user on every device
+  };
   if (canEdit) $('#add').onclick = () => modal('לקוח חדש', customerForm(), async (bg) => {
     const r = await api('/api/customers', { method: 'POST', body: form(bg) });
     go('/customers/' + r.id);

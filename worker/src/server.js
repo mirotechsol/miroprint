@@ -75,6 +75,17 @@ async function decValue(env, v) {
     return dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12) }, k, raw.slice(12)));
   } catch { return ''; }
 }
+// Small self-migrations: add a column the first time it is needed (safe to run many times).
+let _migrated = false;
+async function migrate(env) {
+  if (_migrated) return;
+  try { await env.DB.prepare('SELECT prefs FROM users LIMIT 1').first(); }
+  catch { try { await env.DB.prepare('ALTER TABLE users ADD COLUMN prefs TEXT').run(); } catch {} }
+  _migrated = true;
+}
+const PREF_KEYS = { customers_sort: ['name', 'created', 'usage'] };
+function userPrefs(u) { try { return JSON.parse(u.prefs || '{}') || {}; } catch { return {}; } }
+
 async function getSettings(env) {
   const rows = await all(env, 'SELECT key, value FROM settings');
   const s = {};
@@ -1294,7 +1305,15 @@ async function handle(req, env, ctx) {
   const lic = isSuper ? { ok: true, plan: 'admin' } : licenseState(dealer);
 
   if (M === 'GET' && path === '/api/me') {
-    return J({ user: { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role, totp: !!user.totp_enabled }, dealer: pubDealer(dealer), license: lic });
+    return J({ user: { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role, totp: !!user.totp_enabled }, dealer: pubDealer(dealer), license: lic, prefs: userPrefs(user) });
+  }
+  if (M === 'PUT' && path === '/api/me/prefs') {
+    await migrate(env);
+    const b = await body(req);
+    const prefs = userPrefs(user);
+    for (const [k, allowed] of Object.entries(PREF_KEYS)) if (b[k] !== undefined && allowed.includes(b[k])) prefs[k] = b[k];
+    await run(env, 'UPDATE users SET prefs=? WHERE id=?', JSON.stringify(prefs), user.id);
+    return J({ ok: true, prefs });
   }
   if (M === 'POST' && path === '/api/me/password') {
     const b = await body(req);
@@ -1496,6 +1515,13 @@ async function handle(req, env, ctx) {
         (SELECT COUNT(*) FROM agents g WHERE g.customer_id=c.id AND g.revoked=0) AS agents_count,
         (SELECT company FROM dealers x WHERE x.id=c.dealer_id) AS dealer
        FROM customers c WHERE ${sc.w.replace('dealer_id', 'c.dealer_id')} ORDER BY c.name`, ...sc.p);
+    // pages printed in the last 30 days per customer (sum over devices of max−min total counter)
+    const use = await all(env,
+      `SELECT d.customer_id AS cid, MAX(r.total) - MIN(r.total) AS u FROM readings r JOIN devices d ON d.id=r.device_id
+       WHERE ${sc.w.replace('dealer_id', 'd.dealer_id')} AND r.ts > ? AND r.total IS NOT NULL GROUP BY r.device_id`, ...sc.p, now() - 30 * DAY);
+    const usage = {};
+    for (const x of use) usage[x.cid] = (usage[x.cid] || 0) + Math.max(0, x.u || 0);
+    for (const c of rows) c.usage30 = usage[c.id] || 0;
     return J({ customers: rows });
   }
   if (path === '/api/customers' && M === 'POST') {

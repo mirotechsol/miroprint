@@ -2188,6 +2188,11 @@ const DEFAULT_PROFILES = [
     },
   },
   {
+    // verified on WorkForce Pro WF-C5790 (Dec 2026): 1248.1.2.2.27.1.1.3 = B&W pages, .4 = color pages (sum = prtMarkerLifeCount)
+    name: 'Epson WorkForce / EcoTank', match_vendor: 'epson', match_model: '',
+    oids: { verified: true, counters: { bw: '1.3.6.1.4.1.1248.1.2.2.27.1.1.3.1.1', color: '1.3.6.1.4.1.1248.1.2.2.27.1.1.4.1.1' } },
+  },
+  {
     name: 'Ricoh (טבלת מונים)', match_vendor: 'ricoh|savin|lanier|nashuatec', match_model: '',
     oids: {
       verified: false,

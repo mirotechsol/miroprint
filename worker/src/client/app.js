@@ -752,7 +752,7 @@ on(/^\/devices\/(\d+)$/, async (m, q, main) => {
       <div class="card"><h2>פרטי מכשיר</h2><table>
         <tr><td class="muted">מס׳ סידורי</td><td><span class="code">${esc(d.serial)}</span></td></tr><tr><td class="muted">כתובת IP</td><td>${esc(d.ip || '')}</td></tr>
         <tr><td class="muted">MAC</td><td><span class="code">${esc(d.mac || '—')}</span></td></tr><tr><td class="muted">מיקום</td><td>${esc(d.location || '—')}</td></tr>
-        <tr><td class="muted">סוג</td><td>${d.is_color ? 'צבעוני' : 'שחור-לבן'}</td></tr><tr><td class="muted">פרופיל קריאה</td><td>${esc(d.profile || 'generic')}${d.is_color && (!d.profile || d.profile === 'generic') ? ' <span class="tag warning">פיצול צבע/ש"ל לא זמין עדיין</span>' : ''}</td></tr>
+        <tr><td class="muted">סוג</td><td>${d.is_color ? 'צבעוני' : 'שחור-לבן'}</td></tr><tr><td class="muted">פרופיל קריאה</td><td>${d.profile === 'ipp' ? 'IPP (תקן כללי)' : esc(d.profile || 'generic')}${d.is_color && (!d.profile || d.profile === 'generic') ? ' <span class="tag warning">פיצול צבע/ש"ל לא זמין עדיין</span>' : ''}</td></tr>
         <tr><td class="muted">נראה לראשונה</td><td>${dt(d.first_seen)}</td></tr><tr><td class="muted">עדכון אחרון</td><td>${dt(d.last_seen)} (${ago(d.last_seen)})</td></tr>
         ${st.errors && st.errors.length ? `<tr><td class="muted">מצב מדווח</td><td>${st.errors.map(esc).join(', ')}</td></tr>` : ''}</table>
         ${ME.user.role !== 'tech' ? `<div class="walkreq"><button class="btn sm sec" id="walk" ${d.walk_req ? 'disabled' : ''}>${d.walk_req ? 'סריקת SNMP ממתינה…' : 'בקש סריקת SNMP מלאה'}</button>

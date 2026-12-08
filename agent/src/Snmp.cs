@@ -354,6 +354,9 @@ namespace MirotechMeter
                 }
                 catch (Exception ex) { Log.Write($"profile {p.Name} @{d.ip}: {ex.Message}"); }
             }
+            // no vendor split for a color printer → try the IPP standard counters (newer printers / AirPrint / IPP Everywhere)
+            if (d.is_color && d.counters.bw == null && d.counters.color == null)
+                try { Ipp.TryFill(d); } catch (Exception ex) { Log.Write($"ipp @{d.ip}: {ex.Message}"); }
             if (!d.is_color && d.counters.bw == null) d.counters.bw = d.counters.total;
             if (d.counters.total == null && d.counters.bw != null) d.counters.total = d.counters.bw + (d.counters.color ?? 0);
         }

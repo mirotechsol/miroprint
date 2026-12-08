@@ -204,7 +204,7 @@ ok(await call('agent', 'POST', '/api/agent/walk', { serial: 'BRN12345', manufact
 ok(await call('agent', 'POST', '/api/agent/email-report', {}, AH), 'email report');
 assert.ok(mails[mails.length - 1].includes('text/csv'));
 const prof = ok(await call('agent', 'GET', '/api/agent/profiles', undefined, AH), 'profiles');
-assert.equal(prof.profiles.length, 3);
+assert.equal(prof.profiles.length, 4);
 console.log('✔ snmp walk upload, email report with CSV, profiles');
 
 // tech invite & permissions

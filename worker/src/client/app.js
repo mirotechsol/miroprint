@@ -135,6 +135,8 @@ async function route() {
       }
     }
     if (r.role && !r.role.includes(ME.user.role)) return go('/');
+    // product admin: the main view is dealers only; customers/calls of a dealer only after choosing him
+    if (ME.user.role === 'super' && !curDealer && !/^\/(admin|settings|audit)/.test(path)) return go('/admin/dealers');
     shell(r.nav || '');
     const main = $('#main');
     main.innerHTML = '<div class="boot">טוען…</div>';
@@ -159,9 +161,17 @@ function shell(active) {
         ${ME.dealer && ME.dealer.has_logo
           ? `<div class="brand dl"><div class="dlogo"><img src="/logo/${ME.dealer.id}?v=${ME.dealer.logo_ver || 0}" alt="${esc(ME.dealer.company)}"></div><div class="pw" dir="ltr">${LOGO_ICON(16)}${WORDMARK('#C9D3E3', 11)}</div></div>`
           : `<div class="brand">${LOGO_ICON(40)}<div>${WORDMARK('#FFFFFF', 19)}<small dir="ltr">by Mirotech Solutions</small></div></div>`}
-        ${isSuper ? `<div style="padding:0 6px 12px"><select id="dsel" style="background:#1C3866;color:#fff;border-color:#2C4C80">
-          <option value="">כל המשכירים</option>${DEALERS.map((d) => `<option value="${d.id}" ${String(d.id) === curDealer ? 'selected' : ''}>${esc(d.company)}</option>`).join('')}</select></div>` : ''}
+        ${isSuper && curDealer ? `<div class="viewas"><span>צפייה במשכיר</span><b>${esc((DEALERS.find((d) => String(d.id) === curDealer) || {}).company || '')}</b>
+          <button type="button" id="exitdealer">${I('dealers', 14)} חזרה לניהול המשכירים</button></div>` : ''}
         <nav class="nav">
+          ${isSuper && !curDealer ? `
+            ${navItem('a-dealers', '/admin/dealers', 'dealers', 'משכירים')}
+            ${navItem('a-settings', '/admin/settings', 'system', 'SMTP · סליקה · מערכת')}
+            ${navItem('a-profiles', '/admin/profiles', 'profiles', 'פרופילי יצרנים')}
+            ${navItem('a-walks', '/admin/walks', 'walks', 'סריקות SNMP')}
+            <div class="sep">חשבון</div>
+            ${navItem('audit', '/audit', 'audit', 'יומן פעולות')}
+            ${navItem('settings', '/settings', 'settings', 'הגדרות')}` : `
           ${navItem('dash', '/', 'dash', 'לוח בקרה')}
           ${navItem('customers', '/customers', 'customers', 'לקוחות')}
           ${navItem('devices', '/devices', 'devices', 'מכשירים')}
@@ -175,11 +185,7 @@ function shell(active) {
           ${u.role !== 'tech' ? navItem('audit', '/audit', 'audit', 'יומן פעולות') : ''}
           ${navItem('settings', '/settings', 'settings', 'הגדרות')}
           ${u.role === 'dealer' ? navItem('billing', '/billing', 'billing', 'מנוי ותשלום') : ''}
-          ${isSuper ? `<div class="sep">ניהול מערכת</div>
-            ${navItem('a-dealers', '/admin/dealers', 'dealers', 'משכירים')}
-            ${navItem('a-settings', '/admin/settings', 'system', 'SMTP · סליקה · מערכת')}
-            ${navItem('a-profiles', '/admin/profiles', 'profiles', 'פרופילי יצרנים')}
-            ${navItem('a-walks', '/admin/walks', 'walks', 'סריקות SNMP')}` : ''}
+          `}
         </nav>
         <div class="me"><div class="av">${esc(initials)}</div><div class="who"><b>${esc(u.name || u.email)}</b><span>${ROLE_HE[u.role]}</span></div>
           <a href="#" id="logout" aria-label="יציאה" title="יציאה">${I('logout')}</a></div>
@@ -188,8 +194,8 @@ function shell(active) {
     </div>`;
     $('#logout').onclick = async (e) => { e.preventDefault(); await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); ME = null; go('/login'); };
     $('#mb').onclick = () => $('#side').classList.toggle('open');
-    const ds = $('#dsel');
-    if (ds) ds.onchange = () => { curDealer = ds.value; localStorage.setItem('dealer', curDealer); route(); };
+    const ex = $('#exitdealer');
+    if (ex) ex.onclick = () => { curDealer = ''; localStorage.setItem('dealer', ''); $('#app').innerHTML = ''; knownCalls = null; go('/admin/dealers'); };
     if (ME.license && ME.license.plan === 'trial' && ME.license.days <= 7) {
       setTimeout(() => toast(`נותרו ${ME.license.days} ימים לתקופת הניסיון`), 500);
     }
@@ -199,12 +205,17 @@ function shell(active) {
   $('#secb').innerHTML = ME.user.role === 'super' && !ME.user.totp
     ? '<div class="banner">' + I('lock') + ' חובה להפעיל אימות דו-שלבי לחשבון המנהל הראשי. עד אז ניהול המערכת חסום. <a href="#/settings">להפעלה</a></div>' : '';
   refreshCallsBadge();
+  setTimeout(maybeInstallBar, 1500);
 }
 // Open service calls: badge in the menu, count in the tab title and on the installed app icon,
 // and a banner on screen when a new call comes in (checked every 30 seconds while the panel is open).
 let knownCalls = null, callsTimer = null;
 async function refreshCallsBadge() {
   if (!ME) return;
+  if (ME.user.role === 'super' && !curDealer) {   // dealers' service calls are not the product admin's business
+    document.title = 'OmniPrint'; try { navigator.clearAppBadge && navigator.clearAppBadge(); } catch {}
+    return;
+  }
   try {
     const { calls } = await api('/api/calls?status=active');
     const n = calls.length;
@@ -1131,10 +1142,20 @@ on(/^\/admin\/dealers$/, async (m, q, main) => {
   DEALERS = dealers;
   const lic = (d) => d.license.ok ? (d.license.plan === 'trial' ? `<span class="tag blue">ניסיון · ${d.license.days} ימים</span>` : `<span class="tag ok">${PLAN_HE[d.license.plan] || d.license.plan}${d.license.until ? ' עד ' + dd(d.license.until) : ''}</span>`) : `<span class="tag critical">${d.license.reason === 'disabled' ? 'מושבת' : 'פג תוקף'}</span>`;
   main.innerHTML = top('משכירים', '<button class="btn" id="add">+ משכיר חדש</button>') + `<div class="card"><div class="tw"><table><thead><tr><th>עסק</th><th>בעלים</th><th>מייל</th><th>טלפון</th><th class="num">לקוחות</th><th class="num">מכשירים</th><th class="num">תוכנות</th><th>רישיון</th><th>נרשם</th><th></th></tr></thead><tbody>
-    ${dealers.map((d) => `<tr><td><b>${esc(d.company)}</b></td><td>${esc(d.owner || '')}</td><td>${esc(d.email || '')}${d.verified ? '' : ' <span class="tag warning">לא אומת</span>'}</td><td>${esc(d.phone || '')}</td>
+    ${dealers.map((d) => `<tr class="click" data-sum="${d.id}"><td><b>${esc(d.company)}</b></td><td>${esc(d.owner || '')}</td><td>${esc(d.email || '')}${d.verified ? '' : ' <span class="tag warning">לא אומת</span>'}</td><td>${esc(d.phone || '')}</td>
       <td class="num">${d.customers}</td><td class="num">${d.devices}</td><td class="num">${d.agents}</td><td>${lic(d)}</td><td class="small">${dd(d.created_at)}</td>
       <td><div class="btns"><button class="btn sm sec" data-edit="${d.id}">עריכה</button><button class="btn sm sec" data-view="${d.id}">צפייה</button></div></td></tr>`).join('')}</tbody></table></div></div>`;
-  $$('[data-view]', main).forEach((b) => (b.onclick = () => { curDealer = b.dataset.view; localStorage.setItem('dealer', curDealer); $('#app').innerHTML = ''; go('/'); }));
+  const viewDealer = (id) => { curDealer = String(id); localStorage.setItem('dealer', curDealer); $('#app').innerHTML = ''; knownCalls = null; go('/customers'); };
+  $$('tr[data-sum]', main).forEach((tr) => (tr.onclick = (e) => {
+    if (e.target.closest('button')) return;
+    const d = dealers.find((x) => String(x.id) === tr.dataset.sum);
+    modal(d.company, `<div class="kpis" style="grid-template-columns:repeat(3,1fr)">
+        <div class="kpi"><div class="l">לקוחות</div><div class="v">${fmt(d.customers)}</div></div><div class="kpi"><div class="l">מכשירים</div><div class="v">${fmt(d.devices)}</div></div><div class="kpi"><div class="l">תוכנות מותקנות</div><div class="v">${fmt(d.agents)}</div></div></div>
+      <table class="kv" style="margin-top:14px"><tr><td class="muted">בעלים</td><td>${esc(d.owner || '')} · ${esc(d.email || '')}</td></tr><tr><td class="muted">טלפון</td><td>${esc(d.phone || '')}</td></tr>
+      <tr><td class="muted">מנוי</td><td>${lic(d)}</td></tr><tr><td class="muted">נוצר</td><td>${dd(d.created_at)}</td></tr></table>`,
+      () => viewDealer(d.id), 'צפייה בלקוחות של המשכיר');
+  }));
+  $$('[data-view]', main).forEach((b) => (b.onclick = () => viewDealer(b.dataset.view)));
   $$('[data-edit]', main).forEach((b) => (b.onclick = () => {
     const d = dealers.find((x) => String(x.id) === b.dataset.edit);
     const ds = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 10) : '');
@@ -1252,5 +1273,29 @@ on(/^\/audit$/, async (m, q, main) => {
 
 // ---------- PWA ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+// ---------- "install as app" prompt (desktop Chrome/Edge, Android, iOS instructions) ----------
+let installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; maybeInstallBar(); });
+window.addEventListener('appinstalled', () => { installEvt = null; $('#instbar')?.remove(); try { localStorage.setItem('inst_done', '1'); } catch {} });
+function maybeInstallBar() {
+  if (!ME || isStandalone() || $('#instbar')) return;
+  try { if (localStorage.getItem('inst_done') || Date.now() < +(localStorage.getItem('inst_later') || 0)) return; } catch {}
+  const ios = isIOS() && !installEvt;
+  if (!installEvt && !ios) return;
+  const mobile = matchMedia('(max-width: 760px)').matches;
+  const b = document.createElement('div');
+  b.id = 'instbar';
+  b.innerHTML = `<div class="ib-ic">${LOGO_ICON(40)}</div>
+    <div class="ib-t"><b>התקינו את OmniPrint כאפליקציה</b>
+      <span>${ios ? 'בספארי: לחצו על כפתור השיתוף <b>⎋</b> ואז "הוספה למסך הבית"' : mobile ? 'אייקון במסך הבית, פתיחה מהירה והתראות על קריאות' : 'אייקון בשולחן העבודה ובשורת המשימות, נפתח בחלון משלו'}</span></div>
+    ${ios ? '' : '<button class="btn" id="ib-go">התקנה</button>'}<button class="btn sec" id="ib-later">לא עכשיו</button>`;
+  document.body.appendChild(b);
+  $('#ib-later', b).onclick = () => { try { localStorage.setItem('inst_later', String(Date.now() + 30 * 864e5)); } catch {} b.remove(); };
+  const go1 = $('#ib-go', b);
+  if (go1) go1.onclick = async () => { const ev = installEvt; if (!ev) return b.remove(); ev.prompt(); const r = await ev.userChoice.catch(() => ({})); installEvt = null; b.remove(); if (r.outcome !== 'accepted') { try { localStorage.setItem('inst_later', String(Date.now() + 30 * 864e5)); } catch {} } };
+}
 route();
 })();

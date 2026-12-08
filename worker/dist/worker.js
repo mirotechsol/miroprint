@@ -527,6 +527,8 @@ async function processReport(env, agent, payload, source = 'agent') {
     const isColor = d.is_color ? 1 : 0;
     if (!isColor && bw === null && total !== null) bw = total;
     if (total === null && bw !== null) total = bw + (color || 0);
+    // color machine that reports only total + B&W (e.g. Konica Minolta profile) → color = total − B&W
+    if (isColor && color === null && total !== null && bw !== null && total >= bw) color = total - bw;
     const supplies = JSON.stringify((d.supplies || []).slice(0, 30).map((s) => ({
       name: String(s.name || '').slice(0, 80), type: num(s.type), color: colorKey(s.color || s.name),
       pct: s.pct === null || s.pct === undefined ? null : Math.max(0, Math.min(100, num(s.pct))), level: num(s.level), max: num(s.max),
@@ -2148,6 +2150,16 @@ const DEFAULT_PROFILES = [
   {
     name: 'HP (LaserJet/Color LaserJet)', match_vendor: '\\bhp\\b|hewlett', match_model: '',
     oids: { verified: false, counters: { bw: '1.3.6.1.4.1.11.2.3.9.4.2.1.4.1.2.6.0', color: '1.3.6.1.4.1.11.2.3.9.4.2.1.4.1.2.7.0' } },
+  },
+  {
+    // verified on bizhub C658 (Dec 2026): table 18334.1.1.1.5.7.2.2.1.<col>.<function>.<color>,
+    // col 2 = color mode (1 B&W, 2 color), col 5 = count, col 7 = large size; B&W summed here, color = total − B&W on the server
+    name: 'Konica Minolta bizhub', match_vendor: 'konica|minolta', match_model: '',
+    oids: {
+      verified: true,
+      counters: { total: '1.3.6.1.4.1.18334.1.1.1.5.7.2.1.1.0', large: '1.3.6.1.4.1.18334.1.1.1.5.7.2.1.2.0' },
+      table: { name_col: '1.3.6.1.4.1.18334.1.1.1.5.7.2.2.1.2', value_col: '1.3.6.1.4.1.18334.1.1.1.5.7.2.2.1.5', rules: { bw: { match: '^1$', mode: 'sum' } } },
+    },
   },
   {
     name: 'Ricoh (טבלת מונים)', match_vendor: 'ricoh|savin|lanier|nashuatec', match_model: '',

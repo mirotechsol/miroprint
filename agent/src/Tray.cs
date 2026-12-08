@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -745,7 +746,8 @@ namespace MirotechMeter
             return ("תקינה", Green);
         }
 
-        static bool IsToner(Supply s) => s.type == 3 || s.type == 5 || s.type == 21 || ((s.name ?? "").ToLower().Contains("toner") && !(s.name ?? "").ToLower().Contains("waste"));
+        static bool IsToner(Supply s) => s.type == 3 || s.type == 5 || s.type == 6 || s.type == 21
+            || ((s.type == 1 || s.type == 2) && (s.name ?? "").ToLower().Contains("toner") && !Regex.IsMatch((s.name ?? "").ToLower(), "waste|filter|box"));
         static List<Supply> Toners(DeviceData d) => (d.supplies ?? new List<Supply>()).Where(IsToner).ToList();
 
         static (Color, string) Tint(Supply s)

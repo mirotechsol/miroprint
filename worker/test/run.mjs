@@ -204,7 +204,7 @@ ok(await call('agent', 'POST', '/api/agent/walk', { serial: 'BRN12345', manufact
 ok(await call('agent', 'POST', '/api/agent/email-report', {}, AH), 'email report');
 assert.ok(mails[mails.length - 1].includes('text/csv'));
 const prof = ok(await call('agent', 'GET', '/api/agent/profiles', undefined, AH), 'profiles');
-assert.equal(prof.profiles.length, 2);
+assert.equal(prof.profiles.length, 3);
 console.log('✔ snmp walk upload, email report with CSV, profiles');
 
 // tech invite & permissions
@@ -380,6 +380,11 @@ console.log('✔ drums/developer/waste alerts from supplies; snmpwalk on request
   const after = ok(await call('dealer', 'GET', '/api/customers/' + cust.id), 'ua').agents.find((x) => x.id === before.id) || {};
   assert.equal(after.hostname, before.hostname); assert.ok(!after.dup_host || after.dup_host === before.dup_host); }
 console.log('✔ USB printers: counter from a USB station (fallback) without touching the main install');
+// Konica-style color machine: only total + B&W reported → color = total − B&W
+ok(await call('agent', 'POST', '/api/agent/report', { hostname: 'PC-OFFICE', version: '1.3.0', devices: [{ ip: '192.168.1.201', serial: 'A79J021005445', manufacturer: 'Konica Minolta', model: 'bizhub C658', is_color: true, counters: { total: 432522, bw: 125724, large: 3425 }, supplies: [], alerts: [], errors: [] }] }, AH), 'konica');
+{ const km = ok(await call('dealer', 'GET', '/api/devices'), 'km').devices.find((x) => x.serial === 'A79J021005445');
+  assert.equal(km.bw, 125724); assert.equal(km.color, 306798); assert.equal(km.large, 3425); }
+console.log('✔ color = total − B&W when a profile reports only B&W (Konica Minolta)');
 
 // isolation: second dealer cannot see first
 ok(await call('admin', 'POST', '/api/admin/dealers', { company: 'אחר', email: 'other@test.com' }), 'dealer2');

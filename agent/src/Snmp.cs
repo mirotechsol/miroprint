@@ -343,7 +343,7 @@ namespace MirotechMeter
                                 long? acc = null;
                                 foreach (var kv in names.Where(n => rx.IsMatch(n.Value)))
                                 {
-                                    if (!vals.TryGetValue(kv.Key, out var val) || val == null) continue;
+                                    if (!vals.TryGetValue(kv.Key, out var val) || val == null || val < 0) continue;   // -1 = not applicable
                                     acc = (acc ?? 0) + val.Value;
                                     if (!sum) break;
                                 }

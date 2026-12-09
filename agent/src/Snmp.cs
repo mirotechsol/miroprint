@@ -357,6 +357,9 @@ namespace MirotechMeter
             // no vendor split for a color printer → try the IPP standard counters (newer printers / AirPrint / IPP Everywhere)
             if (d.is_color && d.counters.bw == null && d.counters.color == null)
                 try { Ipp.TryFill(d); } catch (Exception ex) { Log.Write($"ipp @{d.ip}: {ex.Message}"); }
+            // profile gave total + B&W only (e.g. Konica Minolta) → color = total − B&W, same rule as the server, so the agent shows it too
+            if (d.is_color && d.counters.color == null && d.counters.total != null && d.counters.bw != null && d.counters.total >= d.counters.bw)
+                d.counters.color = d.counters.total - d.counters.bw;
             if (!d.is_color && d.counters.bw == null) d.counters.bw = d.counters.total;
             if (d.counters.total == null && d.counters.bw != null) d.counters.total = d.counters.bw + (d.counters.color ?? 0);
         }

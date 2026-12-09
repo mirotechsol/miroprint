@@ -1260,8 +1260,35 @@ on(/^\/admin\/walks$/, async (m, q, main) => {
   main.innerHTML = top('סריקות SNMP') + `<div class="card"><p class="small muted">כשסוכן פוגש מדפסת צבעונית בלי פרופיל, הוא מעלה סריקה מלאה (snmpwalk) פעם אחת לכל דגם. מהסריקה בונים פרופיל יצרן חדש.</p>
     ${walks.length ? `<div class="tw"><table><thead><tr><th>תאריך</th><th>יצרן</th><th>דגם</th><th class="num">גודל</th><th></th></tr></thead><tbody>
     ${walks.map((w) => `<tr><td class="small">${dt(w.created_at)}</td><td>${esc(w.manufacturer || '')}</td><td>${esc(w.model || '')}</td><td class="num">${fmt(Math.round(w.size / 1024))} KB</td>
-      <td><div class="btns"><a class="btn sm sec" href="/api/admin/walks/${w.id}" target="_blank">הורדה</a><button class="btn sm bad" data-del="${w.id}">מחיקה</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין סריקות עדיין</div>'}</div>`;
-  $$('[data-del]', main).forEach((b) => (b.onclick = async () => { await api('/api/admin/walks/' + b.dataset.del, { method: 'DELETE' }); route(); }));
+      <td><div class="btns"><button class="btn sm" data-sug="${w.id}">הצע פרופיל</button><a class="btn sm sec" href="/api/admin/walks/${w.id}" target="_blank">הורדה</a><button class="btn sm bad" data-del="${w.id}">מחיקה</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">אין סריקות עדיין</div>'}</div>`;
+  $$('[data-del]', main).forEach((b) => (b.onclick = async () => { if (await confirmBox('למחוק את הסריקה?', 'מחיקה')) { await api('/api/admin/walks/' + b.dataset.del, { method: 'DELETE' }); route(); } }));
+  $$('[data-sug]', main).forEach((b) => (b.onclick = async () => {
+    let s;
+    try { s = await api(`/api/admin/walks/${b.dataset.sug}/suggest`); } catch (e) { return fail(e); }
+    const pv = (p) => p ? `<div class="kpis" style="grid-template-columns:repeat(4,1fr);margin:10px 0">
+        <div class="kpi"><div class="l">מונה כולל</div><div class="v">${fmt(p.total)}</div></div><div class="kpi"><div class="l">שחור-לבן</div><div class="v">${fmt(p.bw)}</div></div>
+        <div class="kpi"><div class="l">צבע</div><div class="v">${fmt(p.color)}</div></div><div class="kpi"><div class="l">A3</div><div class="v">${fmt(p.large)}</div></div></div>` : '';
+    if (!s.oids) return modal('הצעת פרופיל', `<p>${esc(s.note)}</p>${pv(s.preview)}`, null);
+    const tag = s.method === 'template' ? '<span class="tag ok">דגם מוכר – מאומת</span>' : '<span class="tag warning">הצעה אוטומטית – לבדוק מול דף המונים במכונה</span>';
+    const cand = (s.candidates || []).length > 1 ? `<div class="f"><label>זוגות אפשריים (ש"ל / צבע)</label><select id="cand">${s.candidates.map((c, i) => `<option value="${i}">${fmt(c.bw_val)} / ${fmt(c.color_val)}${c.exact ? '' : ' (≈)'} · …${esc(c.bw.split('.').slice(-4).join('.'))}</option>`).join('')}</select></div>` : '';
+    const bg = modal('הצעת פרופיל', `<p>${tag}</p><p class="small muted">${esc(s.note)}</p><div id="pv">${pv(s.preview)}</div>${cand}
+      ${s.method === 'heuristic' ? '<button type="button" class="btn sm sec" id="swap">החלף בין ש"ל לצבע</button>' : ''}
+      <div class="f"><label>שם</label><input name="name" value="${esc(s.name)}"></div>
+      <div class="row"><div class="f"><label>התאמת יצרן (regex)</label><input name="match_vendor" value="${esc(s.match_vendor)}" dir="ltr"></div><div class="f"><label>התאמת דגם (regex)</label><input name="match_model" value="${esc(s.match_model)}" dir="ltr"></div></div>
+      <div class="f"><label>הגדרות (JSON)</label><textarea name="oids" style="min-height:160px" dir="ltr">${esc(JSON.stringify(s.oids, null, 2))}</textarea></div>`, async (m2) => {
+      await api('/api/admin/profiles', { method: 'POST', body: form(m2) });
+      toast('הפרופיל נשמר – הסוכנים יתעדכנו בקריאה הבאה');
+    }, 'שמירת פרופיל');
+    $('.modal', bg).style.maxWidth = '720px';
+    let cur = s.candidates ? { ...s.candidates[0] } : null;
+    const apply = () => {
+      if (!cur) return;
+      $('[name=oids]', bg).value = JSON.stringify({ verified: false, counters: { bw: cur.bw, color: cur.color } }, null, 2);
+      $('#pv', bg).innerHTML = pv({ total: s.preview.total, bw: cur.bw_val, color: cur.color_val, large: null });
+    };
+    const cs = $('#cand', bg); if (cs) cs.onchange = () => { cur = { ...s.candidates[+cs.value] }; apply(); };
+    const sw = $('#swap', bg); if (sw) sw.onclick = () => { cur = { bw: cur.color, color: cur.bw, bw_val: cur.color_val, color_val: cur.bw_val }; apply(); };
+  }));
 }, { role: ['super'], nav: 'a-walks' });
 
 // nav keys for non-admin routes

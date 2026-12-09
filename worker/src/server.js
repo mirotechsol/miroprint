@@ -1993,6 +1993,11 @@ async function adminApi(req, env, path, url, user, origin, areq) {
   if (path === '/api/admin/walks' && M === 'GET') {
     return J({ walks: await all(env, 'SELECT id, dealer_id, device_id, manufacturer, model, length(data) AS size, created_at FROM snmp_walks ORDER BY id DESC LIMIT 200') });
   }
+  if ((m = path.match(/^\/api\/admin\/walks\/(\d+)\/suggest$/)) && M === 'GET') {
+    const w = await first(env, 'SELECT * FROM snmp_walks WHERE id=?', +m[1]);
+    if (!w) return err('לא נמצא', 404);
+    return J(suggestProfile(w.data, w.manufacturer, w.model));
+  }
   if ((m = path.match(/^\/api\/admin\/walks\/(\d+)$/))) {
     if (M === 'GET') {
       const w = await first(env, 'SELECT * FROM snmp_walks WHERE id=?', +m[1]);
@@ -2002,6 +2007,83 @@ async function adminApi(req, env, path, url, user, origin, areq) {
     if (M === 'DELETE') { await run(env, 'DELETE FROM snmp_walks WHERE id=?', +m[1]); return J({ ok: true }); }
   }
   return err('not found', 404);
+}
+
+// ---------- profile suggestion from an SNMP walk ----------
+// 1) known vendor layouts (verified on real machines) → ready profile
+// 2) otherwise: two vendor counters whose sum equals the Printer-MIB total → candidate B&W / color split (to be checked)
+const SNMP_TOTAL = '1.3.6.1.2.1.43.10.2.1.4.1.1';
+function parseWalk(text) {
+  const map = new Map();
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const mm = line.match(/^\.?([\d.]+) = (\w+): ?(.*)$/);
+    if (mm) map.set(mm[1], { type: mm[2], val: mm[3].trim() });
+  }
+  return map;
+}
+const walkNum = (map, oid) => { const v = map.get(oid); if (!v || !/^(Integer32|Counter32|Counter64|Gauge32)$/.test(v.type)) return null; const n = Number(v.val); return Number.isFinite(n) ? n : null; };
+function suggestProfile(text, manufacturer = '', model = '') {
+  const map = parseWalk(text);
+  const total = walkNum(map, SNMP_TOTAL);
+  const descr = (map.get('1.3.6.1.2.1.1.1.0')?.val || '') + ' ' + (manufacturer || '') + ' ' + (model || '');
+  const isColor = [...map.keys()].some((k) => k.startsWith('1.3.6.1.2.1.43.12.1.1.4.1.') && !/black|^$/i.test(map.get(k).val)) || /\bC\d{3}|color|colour/i.test(model || '');
+  const truncated = !!(text && !String(text).includes('1.3.6.1.4.1.') ) ;
+  const base = { name: (model || manufacturer || 'פרופיל חדש').trim(), match_vendor: '', match_model: '', total, is_color: isColor };
+  // --- Konica Minolta bizhub (function × color-mode table) ---
+  const KM = '1.3.6.1.4.1.18334.1.1.1.5.7.2';
+  if (map.has(KM + '.1.1.0') || [...map.keys()].some((k) => k.startsWith(KM + '.2.1.5.'))) {
+    const modes = [...map.keys()].filter((k) => k.startsWith(KM + '.2.1.2.'));
+    let bw = 0, col = 0;
+    for (const k of modes) { const idx = k.slice((KM + '.2.1.2.').length); const v = walkNum(map, KM + '.2.1.5.' + idx); if (v === null || v < 0) continue; if (String(map.get(k).val) === '1') bw += v; else col += v; }
+    const tot = walkNum(map, KM + '.1.1.0') ?? total;
+    return { ...base, name: 'Konica Minolta bizhub', match_vendor: 'konica|minolta', method: 'template', note: 'זוהה מבנה המונים של Konica Minolta (טבלת פונקציה × מצב צבע).',
+      oids: { verified: true, counters: { total: KM + '.1.1.0', large: KM + '.1.2.0' }, table: { name_col: KM + '.2.1.2', value_col: KM + '.2.1.5', rules: { bw: { match: '^1$', mode: 'sum' } } } },
+      preview: { total: tot, bw: modes.length ? bw : null, color: modes.length && isColor ? col : null, large: walkNum(map, KM + '.1.2.0') } };
+  }
+  // --- Epson WorkForce / EcoTank ---
+  const EP = '1.3.6.1.4.1.1248.1.2.2.27.1.1.';
+  if (map.has(EP + '3.1.1') && map.has(EP + '4.1.1')) {
+    const bw = walkNum(map, EP + '3.1.1'), col = walkNum(map, EP + '4.1.1');
+    return { ...base, name: 'Epson WorkForce / EcoTank', match_vendor: 'epson', method: 'template', note: 'זוהה מבנה המונים של Epson.',
+      oids: { verified: true, counters: { bw: EP + '3.1.1', color: EP + '4.1.1' } }, preview: { total: total ?? (bw + col), bw, color: col, large: null } };
+  }
+  // --- heuristic: vendor counters a + b = total ---
+  if (total === null) return { ...base, method: 'none', note: 'בסריקה אין מונה כולל תקני – אי אפשר להציע פרופיל אוטומטית.' };
+  if (!isColor) return { ...base, method: 'mono', note: 'מכונת שחור-לבן: המונה הכולל התקני מספיק, אין צורך בפרופיל.', preview: { total, bw: total, color: null, large: null } };
+  const byVal = new Map();
+  for (const [oid, v] of map) {
+    if (!oid.startsWith('1.3.6.1.4.1.') || !/^(Integer32|Counter32|Counter64|Gauge32)$/.test(v.type)) continue;
+    const n = Number(v.val);
+    if (!Number.isFinite(n) || n <= 0 || n >= total) continue;
+    if (!byVal.has(n)) byVal.set(n, []);
+    if (byVal.get(n).length < 6) byVal.get(n).push(oid);
+  }
+  const common = (a, b) => { const x = a.split('.'), y = b.split('.'); let i = 0; while (i < x.length && i < y.length && x[i] === y[i]) i++; return i; };
+  const cands = [];
+  const seen = new Set();
+  for (const [a, oa] of byVal) {
+    for (let d = -2; d <= 2; d++) {
+      const ob = byVal.get(total - a + d);
+      if (!ob) continue;
+      for (const x of oa) for (const y of ob) {
+        if (x === y) continue;
+        const key = [x, y].sort().join('|');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const vx = a, vy = total - a + d;
+        // B&W is usually the larger counter on office machines – shown first, the admin can swap
+        const [bwO, colO, bwV, colV] = vx >= vy ? [x, y, vx, vy] : [y, x, vy, vx];
+        cands.push({ bw: bwO, color: colO, bw_val: bwV, color_val: colV, exact: d === 0, score: common(x, y) * 2 + (d === 0 ? 3 : 0) });
+      }
+    }
+  }
+  cands.sort((p, q) => q.score - p.score);
+  const top = cands.slice(0, 6);
+  if (!top.length) return { ...base, method: 'none', note: truncated ? 'הסריקה לא כוללת את האזור הפרטי של היצרן (נקטעה). בקשו סריקה חוזרת.' : 'לא נמצאו שני מונים שסכומם שווה למונה הכולל. שלחו את הסריקה לבדיקה ידנית.' };
+  const c = top[0];
+  return { ...base, match_vendor: (manufacturer || '').toLowerCase().split(/\s+/)[0] || '', method: 'heuristic',
+    note: `נמצאו ${cands.length} זוגות מונים שסכומם שווה למונה הכולל (${total.toLocaleString('en')}). ההצעה הראשונה היא הסבירה ביותר – יש לוודא מול המכונה (דף מונים) לפני שמירה.`,
+    oids: { verified: false, counters: { bw: c.bw, color: c.color } }, preview: { total, bw: c.bw_val, color: c.color_val, large: null }, candidates: top };
 }
 
 // ---------- installer / latest version ----------

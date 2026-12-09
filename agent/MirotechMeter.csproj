@@ -8,7 +8,7 @@
     <AssemblyName>OmniPrint</AssemblyName>
     <RootNamespace>MirotechMeter</RootNamespace>
     <ApplicationIcon>assets\app.ico</ApplicationIcon>
-    <Version>1.4.1</Version>
+    <Version>1.4.2</Version>
     <Company>mirotech</Company>
     <Product>OmniPrint</Product>
     <AssemblyTitle>OmniPrint</AssemblyTitle>

@@ -315,7 +315,7 @@ namespace MirotechMeter
             var listCard = new CardPanel { Dock = DockStyle.Fill, Padding = new Padding(14, 12, 14, 12), Margin = new Padding(0, 0, 0, 0) };
             var listTitle = new Label { Text = "מדפסות ברשת", Dock = DockStyle.Top, Height = 28, Font = new Font("Segoe UI Semibold", 11.5f), ForeColor = Ui.Navy };
             var listHint = new Label { Text = "מסומנת = נקראת ונשלחת. בטלו סימון למדפסת פרטית.", Dock = DockStyle.Top, Height = 24, ForeColor = Color.FromArgb(91, 107, 130) };
-            list.View = View.Details; list.CheckBoxes = true; list.FullRowSelect = true; list.MultiSelect = false; list.HideSelection = false;
+            list.View = View.Details; list.CheckBoxes = true; list.FullRowSelect = true; list.MultiSelect = false; list.HideSelection = false; list.ShowItemToolTips = true;
             list.Dock = DockStyle.Fill; list.BorderStyle = BorderStyle.None; list.HeaderStyle = ColumnHeaderStyle.None; list.RightToLeftLayout = true;
             list.Font = new Font("Segoe UI", 10.5f);
             list.SmallImageList = new ImageList { ImageSize = new Size(1, 34) };
@@ -403,7 +403,8 @@ namespace MirotechMeter
                 var it = new ListViewItem(new[] { $"{d.manufacturer} {d.model}".Trim(), stText }) { Tag = d.serial, Checked = !off, UseItemStyleForSubItems = false };
                 it.ForeColor = off ? Color.Gray : Ui.Ink;
                 it.SubItems[1].ForeColor = stColor;
-                it.ToolTipText = d.ip + " · " + d.serial;
+                var why = off ? "" : DetailPanel.Problems(d);
+                it.ToolTipText = d.ip + " · " + d.serial + (why != "" ? "\n" + why : "");
                 list.Items.Add(it);
             }
             if (devices.Count == 0)
@@ -738,12 +739,52 @@ namespace MirotechMeter
             if (e.Contains("jammed")) return ("תקיעת נייר", Red);
             if (e.Contains("doorOpen")) return ("דלת פתוחה", Red);
             if (e.Contains("noToner")) return ("נגמר טונר", Red);
-            if (e.Contains("serviceRequested")) return ("נדרש שירות", Red);
-            if (e.Contains("noPaper")) return ("נגמר נייר", Orange);
+            if (RealService(d)) return ("נדרש שירות", Red);
             if (e.Contains("lowToner") || Toners(d).Any(s => s.pct.HasValue && s.pct <= 10)) return ("טונר נמוך", Orange);
-            if (e.Contains("lowPaper")) return ("נייר עומד להיגמר", Orange);
             if (e.Contains("offline")) return ("לא מקוונת", Gray);
-            return ("תקינה", Green);
+            return ("תקינה", Green);   // paper empty / low is the customer's business – not shown as a fault
+        }
+
+        // paper tray empty / low (Printer-MIB alert codes 807/808, or "other" in the input group)
+        static bool IsPaper(AlertRow a) => a.code == 807 || a.code == 808 || (a.group == 8 && a.code == 13);
+        static List<AlertRow> RealAlerts(DeviceData d) =>
+            (d.alerts ?? new List<AlertRow>()).Where(a => !IsPaper(a) && a.sev >= 3).ToList();
+        // many copiers (e.g. Konica Minolta) raise "service requested" just because a tray is empty
+        static bool RealService(DeviceData d)
+        {
+            if (!(d.errors ?? new List<string>()).Contains("serviceRequested")) return false;
+            var all = d.alerts ?? new List<AlertRow>();
+            return all.Count == 0 || RealAlerts(d).Count > 0;
+        }
+        /// <summary>Plain-Hebrew description of what is actually wrong (empty when nothing).</summary>
+        public static string Problems(DeviceData d)
+        {
+            if (d == null || !d.reachable) return "";
+            var list = new List<string>();
+            foreach (var a in RealAlerts(d))
+            {
+                string t;
+                switch (a.code)
+                {
+                    case 8: t = "תקיעת נייר"; break;
+                    case 3: case 5: case 501: t = "דלת / מכסה פתוחים"; break;
+                    case 1101: case 1102: t = "טונר נגמר"; break;
+                    case 1104: case 1105: t = "טונר נמוך"; break;
+                    case 1115: t = "מחסנית טונר חסרה"; break;
+                    case 1107: case 1108: t = "מיכל פסולת כמעט מלא"; break;
+                    case 1109: case 1110: t = "מיכל פסולת מלא"; break;
+                    case 1111: t = "תוף קרוב לסוף חיים"; break;
+                    case 1112: t = "תוף בסוף חיים"; break;
+                    case 903: t = "מגש היציאה מלא"; break;
+                    default: t = string.IsNullOrWhiteSpace(a.desc) ? "קוד " + a.code : a.desc.Trim(); break;
+                }
+                if (!list.Contains(t)) list.Add(t);
+            }
+            var e = d.errors ?? new List<string>();
+            if (e.Contains("jammed") && !list.Contains("תקיעת נייר")) list.Add("תקיעת נייר");
+            if (e.Contains("doorOpen") && !list.Contains("דלת / מכסה פתוחים")) list.Add("דלת / מכסה פתוחים");
+            if (list.Count == 0 && RealService(d)) list.Add("המכונה מבקשת טכנאי (ללא פירוט)");
+            return string.Join(" · ", list.Take(4));
         }
 
         static bool IsToner(Supply s) => s.type == 3 || s.type == 5 || s.type == 6 || s.type == 21
@@ -790,16 +831,19 @@ namespace MirotechMeter
             var (stText, stColor) = Excluded ? ("פרטית", Gray) : StatusOf(d);
 
             // header texts (right side)
-            using (var ink = new SolidBrush(Ui.Ink)) g.DrawString($"{d.manufacturer} {d.model}".Trim(), Title, ink, new RectangleF(pad, 18, W - 2 * pad - 150, 32), rtl);
+            using (var ink = new SolidBrush(Ui.Ink)) g.DrawString($"{d.manufacturer} {d.model}".Trim(), Title, ink, new RectangleF(pad, 18, W - 2 * pad, 32), rtl);
             using (var mu = new SolidBrush(Ui.Muted)) g.DrawString($"IP {d.ip}   ·   מס' סידורי {d.serial}" + (string.IsNullOrEmpty(d.location) ? "" : "   ·   " + d.location), Sub, mu, new RectangleF(pad, 52, W - 2 * pad, 20), rtl);
 
-            // status pill (left)
+            // status pill under the name line (right), with the actual problem written next to it
             var sz = g.MeasureString(stText, Lbl);
-            var pill = new Rectangle(pad, 20, (int)sz.Width + 36, 30);
-            using (var p = Ui.Round(pill, 15)) using (var b = new SolidBrush(Color.FromArgb(30, stColor))) g.FillPath(b, p);
-            using (var b = new SolidBrush(stColor)) { g.FillEllipse(b, pill.Right - 20, pill.Y + 10, 10, 10); g.DrawString(stText, Lbl, b, new RectangleF(pill.X + 6, pill.Y + 5, pill.Width - 28, 22), rtl); }
+            var pill = new Rectangle(W - pad - ((int)sz.Width + 36), 78, (int)sz.Width + 36, 28);
+            using (var p = Ui.Round(pill, 14)) using (var b = new SolidBrush(Color.FromArgb(30, stColor))) g.FillPath(b, p);
+            using (var b = new SolidBrush(stColor)) { g.FillEllipse(b, pill.Right - 20, pill.Y + 9, 10, 10); g.DrawString(stText, Lbl, b, new RectangleF(pill.X + 6, pill.Y + 4, pill.Width - 28, 22), rtl); }
+            var why = Excluded ? "" : Problems(d);
+            if (why != "")
+                using (var b = new SolidBrush(stColor)) g.DrawString(why, Sub, b, new RectangleF(pad, pill.Y + 5, pill.X - pad - 10, 20), new StringFormat(StringFormatFlags.DirectionRightToLeft | StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter });
 
-            int top = 86;
+            int top = 118;
             // printer illustration (right) + toner cartridges (left of it)
             var pr = new Rectangle(W - pad - 170, top + 6, 170, 150);
             DrawPrinter(g, pr, stColor, d.is_color);
@@ -853,7 +897,7 @@ namespace MirotechMeter
             }
 
             // other supplies
-            var others = (d.supplies ?? new List<Supply>()).Where(s => !IsToner(s) && s.pct.HasValue).OrderBy(s => s.type).ThenBy(Order).Take(6).ToList();
+            var others = (d.supplies ?? new List<Supply>()).Where(s => !IsToner(s) && (s.pct.HasValue || (s.type == 4 && s.level == -3))).OrderBy(s => s.type).ThenBy(Order).Take(6).ToList();
             int oy = cy + 28 + th + 18;
             if (others.Count > 0 && oy + 40 < Height)
             {
@@ -865,7 +909,8 @@ namespace MirotechMeter
                     var n = (s.name ?? "").ToLower();
                     bool waste = s.type == 4 || n.Contains("waste");
                     string heb = PartName(s);
-                    int pct = Math.Max(0, Math.Min(100, s.pct.Value));
+                    bool unknownOk = !s.pct.HasValue;   // waste box that only says "not full" (level -3)
+                    int pct = unknownOk ? 100 : Math.Max(0, Math.Min(100, s.pct.Value));
                     // Printer-MIB: parts report life left; the waste box reports free space left – low is bad for both
                     var col = pct <= 10 ? Red : pct <= 25 ? Orange : Color.FromArgb(59, 111, 182);
                     int labelW = 170, barW = W - 2 * pad - labelW - 110;
@@ -873,8 +918,8 @@ namespace MirotechMeter
                     var bar = new Rectangle(pad + 100, oy + 5, barW, 10);
                     using (var p = Ui.Round(bar, 5)) using (var b = new SolidBrush(Color.FromArgb(234, 238, 244))) g.FillPath(b, p);
                     int fw = (int)(barW * pct / 100.0);
-                    if (fw > 6) using (var p = Ui.Round(new Rectangle(bar.Right - fw, bar.Y, fw, bar.Height), 5)) using (var b = new SolidBrush(col)) g.FillPath(b, p);
-                    using (var b = new SolidBrush(pct <= 10 ? Red : Ui.Muted)) g.DrawString(waste ? pct + "% פנוי" : pct + "%", Sub, b, new RectangleF(pad, oy, 95, 20), rtl);
+                    if (fw > 6 && !unknownOk) using (var p = Ui.Round(new Rectangle(bar.Right - fw, bar.Y, fw, bar.Height), 5)) using (var b = new SolidBrush(col)) g.FillPath(b, p);
+                    using (var b = new SolidBrush(pct <= 10 ? Red : Ui.Muted)) g.DrawString(unknownOk ? "לא מלא" : waste ? pct + "% פנוי" : pct + "%", Sub, b, new RectangleF(pad, oy, 95, 20), rtl);
                     oy += 26;
                 }
             }

@@ -106,6 +106,39 @@ namespace MirotechMeter
             catch (Exception ex) { if (list.Count == 0) Log.Write($"walk {root} @{ep.Address}: {ex.Message}"); }
             return list.Count > max ? list.Take(max).ToList() : list;
         }
+        // GetNext walk that survives a slow / busy device: a timed-out step is retried (3x) from the last OID
+        // instead of ending the walk – used for the profile-building dump, where a cut walk loses the vendor counters.
+        List<Variable> WalkResilient(IPEndPoint ep, string community, string root, int max)
+        {
+            var list = new List<Variable>();
+            var cur = new ObjectIdentifier(root); int fails = 0;
+            while (list.Count < max)
+            {
+                Variable next;
+                try
+                {
+                    var req = new GetNextRequestMessage(Messenger.NextRequestId, VersionCode.V2, new OctetString(community), new List<Variable> { new Variable(cur) });
+                    var resp = req.GetResponse(Math.Max(Timeout, 3000), ep);
+                    var pdu = resp.Pdu();
+                    if (pdu.ErrorStatus.ToInt32() != 0 || pdu.Variables.Count == 0) break;
+                    next = pdu.Variables[0];
+                }
+                catch (Exception ex)
+                {
+                    if (++fails > 3) { Log.Write($"walk {root} @{ep.Address}: stopped after {list.Count} values ({ex.Message})"); break; }
+                    System.Threading.Thread.Sleep(500 * fails);
+                    continue;
+                }
+                fails = 0;
+                var t = next.Data.TypeCode;
+                if (t == SnmpType.EndOfMibView || t == SnmpType.NoSuchObject || t == SnmpType.NoSuchInstance) break;
+                var id = next.Id.ToString();
+                if (!id.StartsWith(root + ".")) break;                       // left the subtree
+                if (next.Id.CompareTo(cur) <= 0) break;                      // device looping – stop
+                list.Add(next); cur = next.Id;
+            }
+            return list;
+        }
         static int[] Suffix(Variable v, string root)
         {
             var id = v.Id.ToString();
@@ -386,7 +419,7 @@ namespace MirotechMeter
             int total = 0;
             foreach (var root in roots)
             {
-                foreach (var v in Walk(ep, communities[0], root, 6000 - total))
+                foreach (var v in WalkResilient(ep, communities[0], root, 6000 - total))
                 {
                     var txt = v.Data.TypeCode == SnmpType.OctetString ? AsText(v.Data) : v.Data.ToString();
                     sb.Append(v.Id).Append(" = ").Append(v.Data.TypeCode).Append(": ").AppendLine(txt);

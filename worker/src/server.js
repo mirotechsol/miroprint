@@ -456,8 +456,7 @@ function deriveAlerts(d, threshold) {
     const suffix = desc ? ` (${desc})` : '';
     if (code === 8) add('jam', 'critical', `תקיעת נייר${where ? ' – ' + where : ''}${suffix}`);
     else if ([3, 5, 501].includes(code)) add('door_open', 'warning', `דלת / מכסה פתוחים${where && where !== 'מכסה' ? ' – ' + where : ''}${suffix}`);
-    else if (code === 808 || (code === 13 && +a.group === 8)) add('paper_empty', 'warning', `נגמר הנייר${where ? ' – ' + where : ''}`);
-    else if (code === 807) add('paper_low', 'info', `נייר עומד להיגמר${where ? ' – ' + where : ''}`);
+    else if (isPaperAlert(a)) continue;   // empty / low paper tray is the customer's business – no alert
     else if ([1101, 1102].includes(code)) { const c = colorKey(desc); if (!tonerEmpty.has(c)) add(`toner_empty:${c}`, 'critical', `טונר ${COLOR_HE[c]} נגמר`.replace('  ', ' ')); }
     else if ([1104, 1105].includes(code)) { const c = colorKey(desc); if (!tonerEmpty.has(c)) add(`toner_low:${c}`, 'warning', `טונר ${COLOR_HE[c]} נמוך`.replace('  ', ' ')); }
     else if (code === 1115) add('toner_missing', 'critical', `מחסנית טונר חסרה${suffix}`);
@@ -472,14 +471,21 @@ function deriveAlerts(d, threshold) {
   const e = new Set(d.errors || []);
   if (e.has('jammed')) add('jam', 'critical', 'תקיעת נייר');
   if (e.has('doorOpen')) add('door_open', 'warning', 'דלת / מכסה פתוחים');
-  if (e.has('noPaper')) add('paper_empty', 'warning', 'נגמר הנייר');
-  if (e.has('serviceRequested')) add('service', 'critical', 'נדרש טכנאי');
+  if (e.has('serviceRequested') && realService(d)) add('service', 'critical', 'נדרש טכנאי');
   if (e.has('usbNoCounter')) add('usb_nocounter', 'warning', 'מדפסת USB שלא מדווחת מונה (דגם GDI) – יש לקרוא מונה ידנית');
   if (e.has('noToner') && ![...out.keys()].some((k) => k.startsWith('toner_empty'))) add('toner_empty:unknown', 'critical', 'טונר נגמר');
   if (e.has('lowToner') && ![...out.keys()].some((k) => k.startsWith('toner_'))) add('toner_low:unknown', 'warning', 'טונר נמוך');
   // a low-toner alert is redundant when the same color is empty
   for (const k of [...out.keys()]) if (k.startsWith('toner_low:') && out.has('toner_empty:' + k.split(':')[1])) out.delete(k);
   return [...out.values()];
+}
+
+// paper tray empty / low (Printer-MIB alert codes 807/808, or "other" in the input group)
+function isPaperAlert(a) { const c = +a.code; return c === 807 || c === 808 || (c === 13 && +a.group === 8); }
+// many copiers (Konica Minolta…) raise "service requested" only because a tray is empty
+function realService(d) {
+  const al = d.alerts || [];
+  return !al.length || al.some((a) => !isPaperAlert(a) && +a.sev >= 3);
 }
 
 function cleanSerial(d) {

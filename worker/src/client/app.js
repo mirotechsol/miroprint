@@ -289,7 +289,7 @@ function tonerBars(suppliesJson, forecast = {}) {
   try { s = JSON.parse(suppliesJson || '[]'); } catch {}
   if (!s.length) return '<div class="muted">אין נתוני חומרים מתכלים</div>';
   const order = { black: 0, cyan: 1, magenta: 2, yellow: 3, unknown: 4 };
-  const pctTxt = (x, waste) => x.pct === null || x.pct === undefined ? (x.level === -3 ? 'יש מלאי' : 'לא ידוע') : waste ? `${x.pct}% מקום פנוי` : x.pct + '%';
+  const pctTxt = (x, waste) => x.pct === null || x.pct === undefined ? (x.level === -3 ? (waste ? 'לא מלא' : 'יש מלאי') : 'לא ידוע') : waste ? `${x.pct}% מקום פנוי` : x.pct + '%';
   const row = (x) => {
     const isT = TONER.includes(+x.type), waste = +x.type === 4;
     const cn = x.color && x.color !== 'unknown' ? ' ' + COLOR_HE[x.color] : '';
@@ -305,11 +305,33 @@ function tonerBars(suppliesJson, forecast = {}) {
   return (toners.length ? `<div class="sup-h">טונרים</div>${toners.map(row).join('')}` : '')
     + (parts.length ? `<div class="sup-h">תופים, יחידות ומיכל פסולת</div>${parts.map(row).join('')}` : '');
 }
+// what is really wrong with a machine, in plain Hebrew – empty / low paper is ignored on purpose
+const ALERT_HE = { 8: 'תקיעת נייר', 3: 'דלת / מכסה פתוחים', 5: 'דלת / מכסה פתוחים', 501: 'דלת / מכסה פתוחים', 1101: 'טונר נגמר', 1102: 'טונר נגמר',
+  1104: 'טונר נמוך', 1105: 'טונר נמוך', 1115: 'מחסנית טונר חסרה', 1107: 'מיכל פסולת כמעט מלא', 1108: 'מיכל פסולת כמעט מלא', 1109: 'מיכל פסולת מלא',
+  1110: 'מיכל פסולת מלא', 1111: 'תוף קרוב לסוף חיים', 1112: 'תוף בסוף חיים', 903: 'מגש היציאה מלא' };
+const isPaperAlert = (a) => [807, 808].includes(+a.code) || (+a.code === 13 && +a.group === 8);
+function devIssues(d) {
+  let st = {}, al = [];
+  try { st = JSON.parse(d.status || '{}'); } catch {}
+  try { al = typeof d.alerts === 'string' ? JSON.parse(d.alerts || '[]') : (d.alerts || []); } catch {}
+  if (!Array.isArray(al)) al = [];
+  const real = al.filter((a) => a && a.code !== undefined && !isPaperAlert(a) && +a.sev >= 3);
+  const out = [];
+  for (const a of real) { const t = ALERT_HE[+a.code] || String(a.desc || '').trim() || 'קוד ' + a.code; if (!out.includes(t)) out.push(t); }
+  const e = new Set(st.errors || []);
+  if (e.has('jammed') && !out.includes('תקיעת נייר')) out.push('תקיעת נייר');
+  if (e.has('doorOpen') && !out.includes('דלת / מכסה פתוחים')) out.push('דלת / מכסה פתוחים');
+  if (e.has('noToner') && !out.includes('טונר נגמר')) out.push('טונר נגמר');
+  if (!out.length && e.has('serviceRequested') && (!al.length || real.length)) out.push('המכונה מבקשת טכנאי (ללא פירוט)');
+  return out;
+}
 function devStatus(d) {
   let st = {};
   try { st = JSON.parse(d.status || '{}'); } catch {}
   if (st.reachable === false) return '<span class="tag critical">לא מגיב</span>';
   if (d.last_seen && nowS() - d.last_seen > 3 * 3600) return `<span class="tag">לא עודכן ${ago(d.last_seen)}</span>`;
+  const iss = devIssues(d);
+  if (iss.length) return `<span class="tag warning" title="${esc(iss.join(' · '))}">⚠ ${esc(iss[0])}${iss.length > 1 ? ` +${iss.length - 1}` : ''}</span>`;
   return '<span class="tag ok">תקין</span>';
 }
 function agentDot(a) {
@@ -754,7 +776,7 @@ on(/^\/devices\/(\d+)$/, async (m, q, main) => {
         <tr><td class="muted">MAC</td><td><span class="code">${esc(d.mac || '—')}</span></td></tr><tr><td class="muted">מיקום</td><td>${esc(d.location || '—')}</td></tr>
         <tr><td class="muted">סוג</td><td>${d.is_color ? 'צבעוני' : 'שחור-לבן'}</td></tr><tr><td class="muted">פרופיל קריאה</td><td>${d.profile === 'ipp' ? 'IPP (תקן כללי)' : esc(d.profile || 'generic')}${d.is_color && (!d.profile || d.profile === 'generic') ? ' <span class="tag warning">פיצול צבע/ש"ל לא זמין עדיין</span>' : ''}</td></tr>
         <tr><td class="muted">נראה לראשונה</td><td>${dt(d.first_seen)}</td></tr><tr><td class="muted">עדכון אחרון</td><td>${dt(d.last_seen)} (${ago(d.last_seen)})</td></tr>
-        ${st.errors && st.errors.length ? `<tr><td class="muted">מצב מדווח</td><td>${st.errors.map(esc).join(', ')}</td></tr>` : ''}</table>
+        ${devIssues(d).length ? `<tr><td class="muted">בעיות</td><td>${devIssues(d).map(esc).join(' · ')}</td></tr>` : ''}</table>
         ${ME.user.role !== 'tech' ? `<div class="walkreq"><button class="btn sm sec" id="walk" ${d.walk_req ? 'disabled' : ''}>${d.walk_req ? 'סריקת SNMP ממתינה…' : 'בקש סריקת SNMP מלאה'}</button>
           <span class="small muted">למכונה שלא מציגה תופים / מונים נכונים: התוכנה תסרוק אותה בפעם הבאה שהיא מתעדכנת (עד כרבע שעה), והסריקה תישלח לבניית פרופיל.</span></div>` : ''}</div>
     </div>

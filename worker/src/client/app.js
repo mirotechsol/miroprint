@@ -1054,7 +1054,13 @@ on(/^\/settings$/, async (m, q, main) => {
       <div class="row"><div class="f"><label>שם העסק</label><input name="company" value="${esc(d.company)}" ${isDealer ? '' : 'disabled'}></div><div class="f"><label>טלפון</label><input name="phone" value="${esc(d.phone || '')}" ${isDealer ? '' : 'disabled'}></div></div>
       <div class="row"><div class="f"><label>התרעת טונר נמוך מתחת ל- (%)</label><input name="toner_threshold" type="number" min="1" max="50" value="${d.toner_threshold}" ${isDealer ? '' : 'disabled'}></div>
       <div class="f"><label>קריאת מונה אוטומטית בכל חודש ביום</label><select name="auto_read_day" ${isDealer ? '' : 'disabled'}><option value="0">כבוי</option>${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${d.auto_read_day === i + 1 ? 'selected' : ''}>${i + 1} לחודש</option>`).join('')}</select></div></div>
-      <label class="chk"><input type="checkbox" name="alert_email" ${d.alert_email ? 'checked' : ''} ${isDealer ? '' : 'disabled'}> שלח התרעות מכשירים גם במייל</label>
+      <h3 style="margin:18px 0 4px">אילו התרעות לשלוח לטלפון ולמייל</h3>
+      <p class="small muted" style="margin:0 0 8px">כל ההתרעות תמיד מופיעות במסך "התרעות". כאן בוחרים רק על מה לקבל הודעה. ברירת המחדל: בלי הודעות.</p>
+      <div class="nkinds">${(() => { let nk = []; try { nk = JSON.parse(d.notify_kinds || '[]'); } catch {} return [
+        ['toner', 'טונר נמוך / נגמר / חסר'], ['parts', 'תופים, יחידות ומיכל פסולת'], ['faults', 'תקלות: תקיעה, דלת פתוחה, נדרש טכנאי'],
+        ['offline', 'מכונה לא מגיבה ברשת'], ['agent', 'התוכנה אצל הלקוח מנותקת'], ['usb', 'מדפסת USB בלי מונה'],
+      ].map(([k, t]) => `<label class="chk"><input type="checkbox" name="nk_${k}" ${nk.includes(k) ? 'checked' : ''} ${isDealer ? '' : 'disabled'}> ${t}</label>`).join(''); })()}</div>
+      <label class="chk" style="margin-top:8px"><input type="checkbox" name="alert_email" ${d.alert_email ? 'checked' : ''} ${isDealer ? '' : 'disabled'}> את ההתרעות שנבחרו – לשלוח גם במייל (בנוסף לטלפון)</label>
       <label class="chk" style="margin-top:8px"><input type="checkbox" name="qr_email" ${d.qr_email ? 'checked' : ''} ${isDealer ? '' : 'disabled'}> קריאות שלקוחות פותחים ב-QR – שלח גם במייל (התרעה לטלפון נשלחת תמיד)</label>
       ${isDealer ? '<div style="margin-top:14px"><button class="btn">שמירה</button></div>' : ''}</form></div>` : ''}
     <div class="card" id="tfa"><h2>${I('lock')} אימות דו-שלבי</h2>${ME.user.totp

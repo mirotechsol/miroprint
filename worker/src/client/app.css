@@ -184,3 +184,4 @@ tr.click:hover td{background:#F3F7FD}
 #instbar .btn{flex:none;padding:8px 14px}
 @keyframes ibin{from{opacity:0;transform:translate(-50%,16px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (max-width:760px){#instbar{flex-wrap:wrap;bottom:10px}#instbar .ib-t{min-width:calc(100% - 60px)}#instbar .btn{flex:1}}
+.nkinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 16px}

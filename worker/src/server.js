@@ -81,8 +81,28 @@ async function migrate(env) {
   if (_migrated) return;
   try { await env.DB.prepare('SELECT prefs FROM users LIMIT 1').first(); }
   catch { try { await env.DB.prepare('ALTER TABLE users ADD COLUMN prefs TEXT').run(); } catch {} }
+  try { await env.DB.prepare('SELECT notify_kinds FROM dealers LIMIT 1').first(); }
+  catch { try { await env.DB.prepare('ALTER TABLE dealers ADD COLUMN notify_kinds TEXT').run(); } catch {} }
   _migrated = true;
 }
+// which device alerts are sent to the dealer's phone / mail (they always appear in the panel). Default: none.
+const NOTIFY_KINDS = {
+  toner: ['toner_low', 'toner_empty', 'toner_missing'],
+  parts: ['drum_near', 'drum_end', 'part_low', 'part_end', 'waste_near', 'waste_full'],
+  faults: ['jam', 'door_open', 'service', 'error', 'output_full'],
+  offline: ['offline'],
+  agent: ['agent_offline'],
+  usb: ['usb_nocounter'],
+};
+function dealerNotifyKinds(dealer) {
+  try { const v = JSON.parse(dealer?.notify_kinds || '[]'); return Array.isArray(v) ? v.filter((k) => NOTIFY_KINDS[k]) : []; } catch { return []; }
+}
+function alertKind(code) {
+  const base = String(code || '').split(':')[0];
+  for (const [k, list] of Object.entries(NOTIFY_KINDS)) if (list.includes(base)) return k;
+  return 'faults';
+}
+const wantsAlert = (dealer, code) => dealerNotifyKinds(dealer).includes(alertKind(code));
 const PREF_KEYS = { customers_sort: ['name', 'created', 'usage'] };
 function userPrefs(u) { try { return JSON.parse(u.prefs || '{}') || {}; } catch { return {}; } }
 
@@ -598,6 +618,7 @@ async function processReport(env, agent, payload, source = 'agent') {
 }
 
 async function notifyAlerts(env, dealer, customer, alerts) {
+  alerts = alerts.filter((a) => wantsAlert(dealer, a.code || a.key));
   if (!alerts.length) return;
   await pushDealer(env, dealer.id, { title: customer?.name || 'התרעה', body: `${alerts[0].device}: ${alerts[0].message}` + (alerts.length > 1 ? ` (+${alerts.length - 1})` : ''), url: '/#/alerts' }).catch(() => {});
   if (!dealer.alert_email) return;
@@ -1114,7 +1135,7 @@ async function cron(env) {
       a.dealer_id, a.customer_id, a.id, 'agent_offline', 'warning', `התוכנה אצל ${a.customer} לא מחוברת (${a.hostname || a.label || 'מחשב'})`, t);
     byDealer.set(a.dealer_id, a);
   }
-  for (const [id, a] of byDealer) await pushDealer(env, id, { title: a.customer, body: `התוכנה לא מחוברת (${a.hostname || a.label || 'מחשב'})`, url: '/#/alerts' }).catch(() => {});
+  for (const [id, a] of byDealer) if (wantsAlert(await first(env, 'SELECT notify_kinds FROM dealers WHERE id=?', id).catch(() => null), 'agent_offline')) await pushDealer(env, id, { title: a.customer, body: `התוכנה לא מחוברת (${a.hostname || a.label || 'מחשב'})`, url: '/#/alerts' }).catch(() => {});
   // automatic monthly meter reads
   const d = new Date();
   const today = d.getUTCDate();
@@ -1453,10 +1474,13 @@ async function handle(req, env, ctx) {
     if (M === 'GET') return J({ dealer: pubDealer(dealer) });
     if (M === 'PUT') {
       if (user.role !== 'dealer') return err('אין הרשאה', 403);
+      await migrate(env);
       const b = await body(req);
       await audit(env, req, user, 'dealer_settings_changed');
       await run(env, 'UPDATE dealers SET company=COALESCE(?,company), phone=?, alert_email=?, qr_email=?, toner_threshold=?, auto_read_day=? WHERE id=?',
         b.company, b.phone, b.alert_email ? 1 : 0, b.qr_email ? 1 : 0, Math.max(1, Math.min(50, num(b.toner_threshold) ?? 15)), Math.max(0, Math.min(28, num(b.auto_read_day) ?? 0)), dealer.id);
+      const kinds = Object.keys(NOTIFY_KINDS).filter((k) => b['nk_' + k]);
+      await run(env, 'UPDATE dealers SET notify_kinds=? WHERE id=?', JSON.stringify(kinds), dealer.id);
       if (b.name !== undefined) await run(env, 'UPDATE users SET name=? WHERE id=?', b.name, user.id);
       return J({ ok: true });
     }

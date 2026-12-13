@@ -255,3 +255,4 @@ CREATE TABLE IF NOT EXISTS call_photos (
 );
 CREATE INDEX IF NOT EXISTS ix_photos_call ON call_photos(call_id);
 ALTER TABLE users ADD COLUMN prefs TEXT;
+ALTER TABLE dealers ADD COLUMN notify_kinds TEXT;   -- JSON list of alert kinds sent to phone/mail; NULL = none

@@ -217,6 +217,18 @@ assert.equal((await call('tech', 'DELETE', '/api/customers/' + cust.id)).s, 403)
 assert.equal((await call('tech', 'POST', `/api/customers/${cust.id}/agents`, {})).s, 403);
 console.log('✔ technician invite + restricted permissions');
 
+// alert notification kinds: default none, dealer chooses
+{
+  const s0 = ok(await call('dealer', 'GET', '/api/dealer/settings'), 'ds0').dealer;
+  assert.deepEqual(JSON.parse(s0.notify_kinds || '[]'), []);
+  ok(await call('dealer', 'PUT', '/api/dealer/settings', { ...s0, nk_toner: true, nk_faults: true, nk_bogus: true }), 'ds put');
+  const s1 = ok(await call('dealer', 'GET', '/api/dealer/settings'), 'ds1').dealer;
+  assert.deepEqual(JSON.parse(s1.notify_kinds), ['toner', 'faults']);
+  ok(await call('dealer', 'PUT', '/api/dealer/settings', { ...s1 }), 'ds reset');
+  assert.deepEqual(JSON.parse(ok(await call('dealer', 'GET', '/api/dealer/settings'), 'ds2').dealer.notify_kinds), []);
+  console.log('✔ alert notification kinds (default none)');
+}
+
 // service calls
 const yellow = ok(await call('dealer', 'GET', '/api/alerts'), 'al').alerts.find((x) => x.code === 'toner_empty:yellow');
 const asg = ok(await call('dealer', 'GET', '/api/calls/assignees'), 'assignees').users;
